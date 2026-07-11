@@ -18,6 +18,82 @@ from .storage import (
 )
 
 
+def inspect_resume_document(file_path: str) -> dict[str, Any]:
+    path = _safe_document_path(file_path)
+    suffix = path.suffix.lower()
+    result: dict[str, Any] = {
+        "file_path": str(path),
+        "suffix": suffix,
+        "size_bytes": path.stat().st_size,
+        "available_tools": _available_extraction_tools(suffix),
+    }
+    if suffix == ".pdf":
+        from .extractor import _extract_pdf_layout, _needs_vision
+
+        layout = _extract_pdf_layout(path)
+        result.update(
+            text_char_count=len("".join(layout.text.split())),
+            local_block_count=len(layout.blocks),
+            vision_recommended=_needs_vision(layout),
+        )
+    return result
+
+
+def extract_document_with_pdfplumber(file_path: str) -> dict[str, Any]:
+    path = _safe_document_path(file_path, {".pdf"})
+    from .extractor import _extract_pdf_layout
+
+    return _document_payload(_extract_pdf_layout(path))
+
+
+def extract_document_with_pandoc(file_path: str) -> dict[str, Any]:
+    path = _safe_document_path(file_path, {".docx"})
+    from .extractor import _extract_docx
+
+    return _document_payload(_extract_docx(path))
+
+
+def extract_document_with_vision(file_path: str) -> dict[str, Any]:
+    path = _safe_document_path(file_path, {".pdf", ".png", ".jpg", ".jpeg", ".webp"})
+    from .vision_extractor import VisionResumeExtractor
+
+    extractor = VisionResumeExtractor()
+    document = extractor.extract_pdf(path) if path.suffix.lower() == ".pdf" else extractor.extract_image(path)
+    return _document_payload(document)
+
+
+def _document_payload(document: Any) -> dict[str, Any]:
+    return {
+        "text": document.text,
+        "blocks": [asdict(block) for block in document.blocks],
+        "extraction_method": document.extraction_method,
+        "warnings": document.warnings,
+    }
+
+
+def _safe_document_path(file_path: str, suffixes: set[str] | None = None) -> Path:
+    path = Path(file_path).expanduser().resolve()
+    root = Path.cwd().resolve()
+    if path != root and root not in path.parents:
+        raise ValueError("MCP 文档工具只允许访问当前项目目录中的文件。")
+    if not path.is_file():
+        raise FileNotFoundError(f"文件不存在: {path}")
+    if suffixes and path.suffix.lower() not in suffixes:
+        raise ValueError(f"工具不支持该格式: {path.suffix.lower()}")
+    return path
+
+
+def _available_extraction_tools(suffix: str) -> list[str]:
+    return {
+        ".pdf": ["extract_document_with_pdfplumber", "extract_document_with_vision"],
+        ".docx": ["extract_document_with_pandoc"],
+        ".png": ["extract_document_with_vision"],
+        ".jpg": ["extract_document_with_vision"],
+        ".jpeg": ["extract_document_with_vision"],
+        ".webp": ["extract_document_with_vision"],
+    }.get(suffix, [])
+
+
 def list_resume_dates() -> dict[str, Any]:
     if not PARSED_RESUME_DIR.exists():
         return {"dates": []}

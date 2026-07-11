@@ -12,6 +12,46 @@ SERVER_INFO = {"name": "resume-screening-mcp", "version": "0.1.0"}
 
 
 TOOLS: dict[str, dict[str, Any]] = {
+    "inspect_resume_document": {
+        "description": "检查简历文件格式、文本质量和可用提取工具；智能体应首先调用此工具。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file_path": {"type": "string"}},
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.inspect_resume_document,
+    },
+    "extract_document_with_pdfplumber": {
+        "description": "使用 pdfplumber 提取文本型 PDF 的文字、页码和坐标；不调用视觉模型。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file_path": {"type": "string"}},
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.extract_document_with_pdfplumber,
+    },
+    "extract_document_with_pandoc": {
+        "description": "使用 Pandoc AST 提取 DOCX 标题、段落、列表和表格结构。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file_path": {"type": "string"}},
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.extract_document_with_pandoc,
+    },
+    "extract_document_with_vision": {
+        "description": "使用 OpenAI 视觉 OCR 提取扫描 PDF 或图片简历；成本较高，仅在需要时调用。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"file_path": {"type": "string"}},
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.extract_document_with_vision,
+    },
     "list_resume_dates": {
         "description": "列出简历数据库中已有的收到日期。",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
