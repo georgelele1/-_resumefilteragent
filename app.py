@@ -137,11 +137,21 @@ def render_job_tab() -> None:
 
 
 def render_ingest_tab() -> None:
+    ocr_mode_label = st.selectbox(
+        "视觉 OCR 模式",
+        ["自动（扫描件启用）", "始终使用视觉模型", "关闭"],
+        help="自动模式仅在 PDF 无文本或提取质量较低时调用视觉模型，以控制成本。",
+    )
+    ocr_mode = {
+        "自动（扫描件启用）": "auto",
+        "始终使用视觉模型": "always",
+        "关闭": "off",
+    }[ocr_mode_label]
     st.subheader("上传简历并自动入库")
     received_date = st.date_input("简历收到日期", value=date.today())
     files = st.file_uploader(
         "上传简历文件",
-        type=["txt", "md", "pdf", "docx"],
+        type=["txt", "md", "pdf", "docx", "png", "jpg", "jpeg", "webp"],
         accept_multiple_files=True,
     )
 
@@ -153,7 +163,7 @@ def render_ingest_tab() -> None:
             upload_path = date_upload_dir / uploaded_file.name
             upload_path.write_bytes(uploaded_file.getbuffer())
             try:
-                document = extract_document(upload_path)
+                document = extract_document(upload_path, vision_mode=ocr_mode)
                 profile = parse_resume_document(document, upload_path, str(received_date))
                 raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
                 profile.metadata.source_file = str(raw_path)
