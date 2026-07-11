@@ -260,7 +260,9 @@ def render_match_results(results) -> None:
                 {
                     "姓名": result.candidate_name,
                     "简历ID": result.resume_id,
-                    "分数": result.score,
+                    "基础分（100分制）": result.base_score,
+                    "加分": result.bonus_score,
+                    "总分": result.score,
                     "硬约束": "通过" if result.hard_constraints_passed else "失败",
                     "初筛": "通过" if result.passed else "淘汰",
                     "原因": "；".join(result.reasons),
@@ -294,7 +296,9 @@ def render_candidate_pool(candidates, title: str) -> None:
                     "排名": index,
                     "姓名": item.candidate_name,
                     "简历ID": item.resume_id,
-                    "分数": item.score,
+                    "基础分": item.base_score,
+                    "加分": item.bonus_score,
+                    "总分": item.score,
                     "岗位": item.job_title,
                 }
                 for index, item in enumerate(candidates, start=1)
@@ -321,7 +325,8 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
         candidates,
         format_func=lambda item: (
             f"{value(item, 'candidate_name', '未知候选人')} · "
-            f"{value(item, 'score', 0)} 分 · {value(item, 'resume_id', '')}"
+            f"总分 {value(item, 'score', 0)}（基础 {value(item, 'base_score', value(item, 'score', 0))} "
+            f"+ 加分 {value(item, 'bonus_score', 0)}）· {value(item, 'resume_id', '')}"
         ),
         key=f"{key_prefix}_candidate",
     )
@@ -334,7 +339,11 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
     metadata = data.get("metadata", {})
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("姓名", metadata.get("candidate_name", "未知"))
-    col2.metric("匹配分数", value(selected, "score", 0))
+    col2.metric(
+        "匹配总分",
+        value(selected, "score", 0),
+        delta=f"加分 +{value(selected, 'bonus_score', 0)}",
+    )
     col3.metric("学历", data.get("education_level") or "未知")
     col4.metric("工作年限", f"{data.get('work_years', 0):g} 年")
 

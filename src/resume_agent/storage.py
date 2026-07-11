@@ -86,7 +86,7 @@ def save_match_export(received_date: str, job_id: str, results: list[MatchResult
     write_json(json_path, [asdict(result) for result in results])
 
     lines = [
-        "resume_id,candidate_name,job_id,job_title,score,passed,hard_constraints_passed,resume_json_path"
+        "resume_id,candidate_name,job_id,job_title,base_score,bonus_score,score,passed,hard_constraints_passed,resume_json_path"
     ]
     for result in results:
         lines.append(
@@ -96,6 +96,8 @@ def save_match_export(received_date: str, job_id: str, results: list[MatchResult
                     result.candidate_name,
                     result.job_id,
                     result.job_title,
+                    f"{result.base_score:.1f}",
+                    f"{result.bonus_score:.1f}",
                     f"{result.score:.1f}",
                     str(result.passed).lower(),
                     str(result.hard_constraints_passed).lower(),
