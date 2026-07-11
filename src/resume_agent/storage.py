@@ -72,7 +72,7 @@ def load_resumes_by_date(received_date: str) -> list[tuple[ResumeProfile, Path]]
     results: list[tuple[ResumeProfile, Path]] = []
     for path in sorted(root.glob("*/*.json")):
         data = read_json(path)
-        _backfill_age(data)
+        backfill_derived_fields(data)
         metadata = data.pop("metadata")
         from .models import ResumeMetadata
 
@@ -116,3 +116,20 @@ def _backfill_age(data: dict[str, Any]) -> None:
     from .parser import extract_age
 
     data["age"] = extract_age(data.get("raw_text", ""))
+
+
+def backfill_derived_fields(data: dict[str, Any]) -> None:
+    _backfill_age(data)
+    metadata = data.get("metadata", {})
+    current_name = str(metadata.get("candidate_name") or "")
+    if current_name and not _looks_like_title_name(current_name):
+        return
+    from .parser import extract_name
+
+    parsed_name = extract_name(data.get("raw_text", ""))
+    if parsed_name and not _looks_like_title_name(parsed_name):
+        metadata["candidate_name"] = parsed_name
+
+
+def _looks_like_title_name(value: str) -> bool:
+    return any(token in value for token in ["项目", "Agent", "AI-", "系统", "应用", "开发"])

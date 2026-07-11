@@ -398,6 +398,9 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
         return
 
     data = json.loads(resume_path.read_text(encoding="utf-8"))
+    from src.resume_agent.storage import backfill_derived_fields
+
+    backfill_derived_fields(data)
     metadata = data.get("metadata", {})
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("姓名", metadata.get("candidate_name", "未知"))

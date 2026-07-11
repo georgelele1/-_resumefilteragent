@@ -117,12 +117,46 @@ def _normalize(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text.strip())
 
 
-def _extract_name(text: str) -> str:
+def extract_name(text: str) -> str:
     match = re.search(r"(?:姓名|Name)[:：]\s*([\u4e00-\u9fa5A-Za-z ]{2,30})", text, re.I)
     if match:
-        return match.group(1).strip()
+        return _compact_chinese_name(match.group(1).strip())
+    contact_name = _extract_name_near_contact(text)
+    if contact_name:
+        return contact_name
     first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
     return first_line[:20] if first_line else "未知候选人"
+
+
+def _extract_name(text: str) -> str:
+    return extract_name(text)
+
+
+def _extract_name_near_contact(text: str) -> str | None:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    contact_markers = ("年龄", "电话", "手机", "邮箱", "Email", "E-mail", "户籍")
+    for index, line in enumerate(lines):
+        if not any(marker.lower() in line.lower() for marker in contact_markers):
+            continue
+        for candidate in reversed(lines[max(0, index - 3) : index]):
+            name = _candidate_name_from_line(candidate)
+            if name:
+                return name
+    return None
+
+
+def _candidate_name_from_line(line: str) -> str | None:
+    compact = _compact_chinese_name(line)
+    if not re.fullmatch(r"[\u4e00-\u9fa5]{2,4}", compact):
+        return None
+    blocked = {"项目经历", "教育背景", "工作经历", "实习经历", "相关技能", "自我评价"}
+    return None if compact in blocked else compact
+
+
+def _compact_chinese_name(value: str) -> str:
+    if re.fullmatch(r"[\u4e00-\u9fa5](?:\s+[\u4e00-\u9fa5]){1,3}", value.strip()):
+        return re.sub(r"\s+", "", value.strip())
+    return value.strip()
 
 
 def _extract_birth_date(text: str) -> str | None:
