@@ -1,0 +1,32 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.streamlit/secrets.toml
+.env
+.env.*
+!.env.example
+data/uploads/
+data/resumes/
+exports/
+tmp/
+*.log
+
+# Local resume/source documents and conversion artifacts.
+*.pdf
+*.doc
+*.docx
+*.rtf
+*.odt
+*.tex
+*.aux
+*.out
+*.toc
+*.synctex.gz
+
+# Keep project fixtures/configuration trackable when needed.
+!data/jobs/
+!data/jobs/*.json
