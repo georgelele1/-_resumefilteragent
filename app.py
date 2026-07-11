@@ -198,6 +198,11 @@ def render_match_tab() -> None:
     col1, col2 = st.columns(2)
     selected_date = col1.selectbox("简历收到日期", dates if dates else [str(date.today())])
     job_id = col2.selectbox("目标岗位", [job.job_id for job in jobs])
+    pool_col1, pool_col2 = st.columns(2)
+    top_k = int(pool_col1.number_input("预选人数 Top K", min_value=1, value=100, step=1))
+    reserve_percent = int(
+        pool_col2.slider("储备名单比例（占 Top K）", min_value=0, max_value=50, value=10, step=1)
+    )
     result_key = f"batch_match:{selected_date}:{job_id}"
 
     if st.button("开始筛查", type="primary"):
@@ -215,10 +220,15 @@ def render_match_tab() -> None:
     results = st.session_state.get(result_key, [])
     if results:
         render_match_results(results)
-        render_candidate_review(
-            [result for result in results if result.passed],
-            key_prefix="current_batch",
+        primary, reserve = build_candidate_pools(results, top_k, reserve_percent)
+        st.caption(
+            f"合格候选人按分数排序：预选 {len(primary)} 人；"
+            f"储备 {len(reserve)} 人（目标 {reserve_percent}%）。"
         )
+        render_candidate_pool(primary, "预选名单")
+        render_candidate_pool(reserve, "储备名单")
+        render_candidate_review(primary, key_prefix="current_primary", title="人工调取预选简历")
+        render_candidate_review(reserve, key_prefix="current_reserve", title="人工调取储备简历")
 
 
 def render_exports_tab() -> None:
@@ -232,7 +242,7 @@ def render_exports_tab() -> None:
     data = json.loads(selected.read_text(encoding="utf-8"))
     if data:
         st.dataframe(export_rows(data), use_container_width=True, hide_index=True)
-        render_candidate_review(data, key_prefix=f"export_{selected.stem}")
+        render_candidate_review(data, key_prefix=f"export_{selected.stem}", title="人工调取合格简历")
     else:
         st.info("该批次没有通过初筛的候选人。")
     with st.expander("查看原始 JSON"):
@@ -263,13 +273,45 @@ def render_match_results(results) -> None:
     )
 
 
-def render_candidate_review(candidates, key_prefix: str) -> None:
+def build_candidate_pools(results, top_k: int, reserve_percent: int):
+    eligible = sorted(
+        (result for result in results if result.passed),
+        key=lambda result: (-result.score, result.resume_id),
+    )
+    reserve_size = (top_k * reserve_percent + 99) // 100
+    return eligible[:top_k], eligible[top_k : top_k + reserve_size]
+
+
+def render_candidate_pool(candidates, title: str) -> None:
+    st.markdown(f"#### {title}")
+    if not candidates:
+        st.info(f"当前没有{title}候选人。")
+        return
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "排名": index,
+                    "姓名": item.candidate_name,
+                    "简历ID": item.resume_id,
+                    "分数": item.score,
+                    "岗位": item.job_title,
+                }
+                for index, item in enumerate(candidates, start=1)
+            ]
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+
+def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
     """Allow a reviewer to explicitly open one qualified resume at a time."""
     if not candidates:
         st.info("本批次没有可供人工查看的合格简历。")
         return
 
-    st.markdown("### 人工调取合格简历")
+    st.markdown(f"### {title}")
 
     def value(item, name: str, default=None):
         return item.get(name, default) if isinstance(item, dict) else getattr(item, name, default)
@@ -298,6 +340,21 @@ def render_candidate_review(candidates, key_prefix: str) -> None:
 
     st.write("**技能：**", "、".join(data.get("skills", [])) or "未识别")
     st.write("**匹配理由：**", "；".join(value(selected, "reasons", [])) or "无")
+    analysis_key = f"{key_prefix}_analysis_{value(selected, 'resume_id', '')}"
+    if st.button("分析智能体复核当前简历", key=f"{analysis_key}_button"):
+        try:
+            from src.resume_agent.langchain_agent.resume_analysis_agent import analyze_resume
+
+            with st.spinner("分析智能体正在读取简历、岗位与匹配证据……"):
+                st.session_state[analysis_key] = analyze_resume(
+                    value(selected, "resume_id", ""),
+                    value(selected, "job_id", ""),
+                )
+        except Exception as exc:
+            st.session_state[analysis_key] = f"分析失败：{exc}"
+    if analysis_key in st.session_state:
+        st.markdown("#### 分析智能体意见")
+        st.write(st.session_state[analysis_key])
     with st.expander("查看经历与结构化字段", expanded=True):
         st.json(
             {
