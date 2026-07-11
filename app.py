@@ -164,7 +164,7 @@ def render_job_tab() -> None:
                     for job in jobs
                 ]
             ),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
         selected = st.selectbox("查看岗位 JSON", [job.job_id for job in jobs])
@@ -219,7 +219,7 @@ def render_ingest_tab() -> None:
             except Exception as exc:  # Streamlit demo keeps per-file failures visible.
                 rows.append({"状态": "失败", "文件": uploaded_file.name, "错误": str(exc)})
 
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 def render_match_tab() -> None:
@@ -296,7 +296,7 @@ def render_exports_tab() -> None:
     selected = st.selectbox("选择导出批次", files, format_func=lambda path: path.name)
     data = json.loads(selected.read_text(encoding="utf-8"))
     if data:
-        st.dataframe(export_rows(data), use_container_width=True, hide_index=True)
+        st.dataframe(export_rows(data), width="stretch", hide_index=True)
         render_candidate_review(data, key_prefix=f"export_{selected.stem}", title="人工调取合格简历")
     else:
         st.info("该批次没有通过初筛的候选人。")
@@ -327,7 +327,7 @@ def render_match_results(results) -> None:
                 for result in results
             ]
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -364,7 +364,7 @@ def render_candidate_pool(candidates, title: str) -> None:
                 for index, item in enumerate(candidates, start=1)
             ]
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
