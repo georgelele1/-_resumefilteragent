@@ -238,14 +238,32 @@ def render_match_tab() -> None:
     reserve_percent = int(
         pool_col2.slider("储备名单比例（占 Top K）", min_value=0, max_value=50, value=10, step=1)
     )
+    semantic_bonus = st.checkbox(
+        "启用语义智能体加分",
+        value=False,
+        help="逐份读取项目和工作经历，按具体证据评估加分能力；会产生模型调用费用。",
+    )
     # Version the cache key so objects created before a MatchResult schema change
     # are never reused after Streamlit hot reloads the application.
-    result_key = f"batch_match:v2:{selected_date}:{job_id}"
+    result_key = f"batch_match:v3:{selected_date}:{job_id}"
 
     if st.button("开始筛查", type="primary"):
         job = load_job(job_id)
         resumes = load_resumes_by_date(selected_date)
         results = [match_resume(profile, str(path), job) for profile, path in resumes]
+        if semantic_bonus:
+            from src.resume_agent.semantic_scorer import apply_semantic_bonus
+
+            eligible = [result for result in results if result.passed]
+            progress = st.progress(0, text="正在进行项目/经历语义加分……")
+            for index, result in enumerate(eligible, start=1):
+                try:
+                    apply_semantic_bonus(result, job)
+                except Exception as exc:
+                    result.soft_score_reasons.append(f"语义加分失败: {exc}")
+                    result.reasons = result.hard_constraint_reasons + result.soft_score_reasons
+                progress.progress(index / max(1, len(eligible)), text=f"语义加分 {index}/{len(eligible)}")
+            progress.empty()
         passed = [result for result in results if result.passed]
         json_path, csv_path = save_match_export(selected_date, job_id, passed)
 
@@ -459,6 +477,8 @@ def _match_value(item, name: str, default=None):
 def refresh_candidate_score(item):
     """Recalculate legacy export rows with the current scoring model."""
     if not isinstance(item, dict):
+        return item
+    if item.get("semantic_bonus_evaluated"):
         return item
     resume_id = item.get("resume_id")
     job_id = item.get("job_id")
