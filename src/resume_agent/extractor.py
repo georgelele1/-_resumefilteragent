@@ -28,8 +28,11 @@ class ExtractedDocument:
     warnings: list[str] = field(default_factory=list)
 
 
-def extract_document(path: Path) -> ExtractedDocument:
+def extract_document(path: Path, vision_mode: str | None = None) -> ExtractedDocument:
     suffix = path.suffix.lower()
+    mode = (vision_mode or os.getenv("OCR_MODE", "auto")).lower()
+    if mode not in {"auto", "always", "off"}:
+        raise ValueError("OCR_MODE 仅支持 auto、always 或 off。")
     if suffix in {".txt", ".md"}:
         text = path.read_text(encoding="utf-8", errors="ignore")
         blocks = [
@@ -39,9 +42,25 @@ def extract_document(path: Path) -> ExtractedDocument:
         ]
         return ExtractedDocument(text=text, blocks=blocks)
     if suffix == ".pdf":
-        return _extract_pdf_layout(path)
+        layout = _extract_pdf_layout(path)
+        if mode == "always" or (mode == "auto" and _needs_vision(layout)):
+            try:
+                from .vision_extractor import VisionResumeExtractor
+
+                return VisionResumeExtractor().extract_pdf(path)
+            except Exception as exc:
+                if mode == "always":
+                    raise
+                layout.warnings.append(f"视觉 OCR 不可用，保留本地提取结果: {exc}")
+        return layout
     if suffix == ".docx":
         return _extract_docx(path)
+    if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
+        if mode == "off":
+            raise RuntimeError("图片简历必须启用视觉 OCR。")
+        from .vision_extractor import VisionResumeExtractor
+
+        return VisionResumeExtractor().extract_image(path)
     raise ValueError(f"暂不支持的简历格式: {suffix}")
 
 
@@ -171,13 +190,17 @@ def _extract_pdf_layout(path: Path) -> ExtractedDocument:
                     max(float(word["bottom"]) for word in line),
                 ]
                 blocks.append(DocumentBlock(len(blocks), "text_line", text, page=page_number, bbox=bbox))
-    if not blocks:
-        raise RuntimeError("PDF 未提取到文本，可能是扫描件，需要先接入 OCR。")
     return ExtractedDocument(
         text="\n".join(block.text for block in blocks),
         blocks=blocks,
         extraction_method="pdfplumber_layout",
     )
+
+
+def _needs_vision(document: ExtractedDocument) -> bool:
+    compact = "".join(document.text.split())
+    replacement_ratio = compact.count("�") / max(1, len(compact))
+    return len(compact) < 80 or replacement_ratio > 0.03
 
 
 def _heading_level(style: str | None) -> int | None:
