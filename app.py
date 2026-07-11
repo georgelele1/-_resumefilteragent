@@ -355,22 +355,17 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
     if analysis_key in st.session_state:
         st.markdown("#### 分析智能体意见")
         st.write(st.session_state[analysis_key])
-    with st.expander("查看经历与结构化字段", expanded=True):
-        st.json(
-            {
-                "metadata": metadata,
-                "education_level": data.get("education_level"),
-                "graduation_year": data.get("graduation_year"),
-                "work_years": data.get("work_years"),
-                "skills": data.get("skills", []),
-                "experiences": data.get("experiences", []),
-            },
-            expanded=False,
-        )
-    with st.expander("查看原文证据块"):
-        st.json(data.get("document_structure", {}), expanded=False)
-    with st.expander("查看完整简历 JSON"):
-        st.json(data, expanded=False)
+    with st.expander("查看本地原始简历文本", expanded=True):
+        try:
+            source_payload = load_resume_source_text(value(selected, "resume_id", ""))
+            st.caption(
+                f"来源：{source_payload['source_file']} · 提取方式：{source_payload['extraction_method']}"
+            )
+            st.text(source_payload["text"])
+            for warning in source_payload.get("warnings", []):
+                st.warning(warning)
+        except Exception as exc:
+            st.error(f"原始文本读取失败：{exc}")
 
     source_path = _safe_project_file(
         metadata.get("source_file", ""),
@@ -396,6 +391,13 @@ def _safe_project_file(path_value: str, suffixes: set[str]) -> Path | None:
     if root not in path.parents or path.suffix.lower() not in suffixes or not path.is_file():
         return None
     return path
+
+
+@st.cache_data(show_spinner=False)
+def load_resume_source_text(resume_id: str) -> dict:
+    from src.resume_agent.mcp_tools import get_resume_source_text
+
+    return get_resume_source_text(resume_id)
 
 
 def available_resume_dates() -> list[str]:
