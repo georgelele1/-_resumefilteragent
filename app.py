@@ -27,6 +27,7 @@ from src.resume_agent.storage import (
 
 
 UPLOAD_DIR = Path("data") / "uploads"
+REVIEW_STATE_VERSION = "v3"
 DOMAINS = ["金融开发", "后端开发", "前端开发", "数据分析", "算法工程", "未分类"]
 EDUCATION_LEVELS = ["高中", "大专", "本科", "硕士", "博士"]
 
@@ -371,7 +372,7 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
             f"总分 {value(item, 'score', 0)}（基础 {value(item, 'base_score', value(item, 'score', 0))} "
             f"+ 加分 {value(item, 'bonus_score', 0)}）· {value(item, 'resume_id', '')}"
         ),
-        key=f"{key_prefix}_candidate",
+        key=f"{key_prefix}_{REVIEW_STATE_VERSION}_candidate",
     )
     resume_path = _safe_project_file(value(selected, "resume_json_path", ""), {".json"})
     if resume_path is None:
@@ -392,7 +393,10 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
 
     st.write("**技能：**", "、".join(data.get("skills", [])) or "未识别")
     st.write("**匹配理由：**", "；".join(value(selected, "reasons", [])) or "无")
-    analysis_key = f"{key_prefix}_analysis_{value(selected, 'resume_id', '')}"
+    analysis_key = (
+        f"{key_prefix}_{REVIEW_STATE_VERSION}_analysis_"
+        f"{value(selected, 'resume_id', '')}"
+    )
     if st.button("分析智能体复核当前简历", key=f"{analysis_key}_button"):
         try:
             from src.resume_agent.langchain_agent.resume_analysis_agent import analyze_resume
@@ -428,7 +432,10 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
             "调取原始简历文件",
             data=source_path.read_bytes(),
             file_name=source_path.name,
-            key=f"{key_prefix}_download_{value(selected, 'resume_id', '')}",
+            key=(
+                f"{key_prefix}_{REVIEW_STATE_VERSION}_download_"
+                f"{value(selected, 'resume_id', '')}"
+            ),
         )
 
 
