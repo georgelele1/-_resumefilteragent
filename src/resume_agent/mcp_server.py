@@ -79,6 +79,16 @@ TOOLS: dict[str, dict[str, Any]] = {
         },
         "handler": mcp_tools.get_resume_json,
     },
+    "get_resume_source_text": {
+        "description": "按 resume_id 读取本地原始简历并临时提取全文，供分析智能体使用；不依赖简历结构化 JSON 字段。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"resume_id": {"type": "string"}},
+            "required": ["resume_id"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.get_resume_source_text,
+    },
     "fetch_jobs": {
         "description": "列出岗位数据库中的岗位 JSON。",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},

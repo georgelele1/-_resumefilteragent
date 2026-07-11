@@ -61,6 +61,12 @@ def build_resume_tools() -> list[StructuredTool]:
             args_schema=ResumeLookupInput,
         ),
         StructuredTool.from_function(
+            name="get_resume_source_text",
+            description="读取候选人的本地原始简历文件并返回临时全文；人工分析时优先使用它。",
+            func=_get_resume_source_text,
+            args_schema=ResumeLookupInput,
+        ),
+        StructuredTool.from_function(
             name="fetch_jobs",
             description="列出岗位数据库中的所有岗位。",
             func=_fetch_jobs,
@@ -111,6 +117,10 @@ def _fetch_resume_metadata(received_date: str | None = None, domain: str | None 
 
 def _get_resume_json(resume_id: str) -> str:
     return _json(mcp_tools.get_resume_json(resume_id))
+
+
+def _get_resume_source_text(resume_id: str) -> str:
+    return _json(mcp_tools.get_resume_source_text(resume_id))
 
 
 def _fetch_jobs() -> str:

@@ -134,6 +134,28 @@ def get_resume_json(resume_id: str) -> dict[str, Any]:
     return {"resume": read_json(path), "json_path": str(path)}
 
 
+def get_resume_source_text(resume_id: str) -> dict[str, Any]:
+    """Read the local original resume and return transient text for agent review."""
+    path = _find_resume_path(resume_id)
+    if path is None:
+        raise ValueError(f"未找到简历: {resume_id}")
+    record = read_json(path)
+    source_value = record.get("metadata", {}).get("source_file")
+    if not source_value:
+        raise ValueError(f"简历缺少原始文件路径: {resume_id}")
+    source_path = _safe_document_path(source_value)
+    from .extractor import extract_document
+
+    document = extract_document(source_path, vision_mode="auto")
+    return {
+        "resume_id": resume_id,
+        "source_file": str(source_path),
+        "text": document.text,
+        "extraction_method": document.extraction_method,
+        "warnings": document.warnings,
+    }
+
+
 def fetch_jobs() -> dict[str, Any]:
     return {"jobs": [asdict(job) for job in list_jobs()]}
 
