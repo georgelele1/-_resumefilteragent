@@ -23,6 +23,7 @@ class ResumeProfile:
     skills: list[str] = field(default_factory=list)
     experiences: list[dict[str, Any]] = field(default_factory=list)
     raw_text: str = ""
+    document_structure: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

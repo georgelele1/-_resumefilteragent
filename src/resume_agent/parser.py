@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from .models import ResumeMetadata, ResumeProfile
+from .extractor import ExtractedDocument
 
 
 EDUCATION_ORDER = {
@@ -77,6 +78,28 @@ def parse_resume_text(text: str, source_file: Path, received_date: str) -> Resum
         experiences=_extract_experiences(normalized),
         raw_text=normalized,
     )
+
+
+def parse_resume_document(document: ExtractedDocument, source_file: Path, received_date: str) -> ResumeProfile:
+    """Parse semantic fields while retaining auditable source document blocks."""
+    profile = parse_resume_text(document.text, source_file, received_date)
+    profile.document_structure = {
+        "extraction_method": document.extraction_method,
+        "warnings": document.warnings,
+        "blocks": [
+            {
+                "id": block.id,
+                "type": block.type,
+                "text": block.text,
+                "level": block.level,
+                "page": block.page,
+                "style": block.style,
+                "bbox": block.bbox,
+            }
+            for block in document.blocks
+        ],
+    }
+    return profile
 
 
 def classify_domain(text: str) -> str:
