@@ -31,8 +31,18 @@ class ExtractedDocument:
 def extract_document(path: Path, vision_mode: str | None = None) -> ExtractedDocument:
     suffix = path.suffix.lower()
     mode = (vision_mode or os.getenv("OCR_MODE", "auto")).lower()
-    if mode not in {"auto", "always", "off"}:
-        raise ValueError("OCR_MODE 仅支持 auto、always 或 off。")
+    if mode not in {"agent", "auto", "always", "off"}:
+        raise ValueError("OCR_MODE 仅支持 agent、auto、always 或 off。")
+    if mode == "agent":
+        try:
+            from .langchain_agent.document_agent import extract_document_with_agent
+
+            return extract_document_with_agent(path)
+        except Exception as exc:
+            document = extract_document(path, vision_mode="auto")
+            document.extraction_method = f"agent_fallback->{document.extraction_method}"
+            document.warnings.append(f"智能体路由不可用，已确定性降级: {exc}")
+            return document
     if suffix in {".txt", ".md"}:
         text = path.read_text(encoding="utf-8", errors="ignore")
         blocks = [

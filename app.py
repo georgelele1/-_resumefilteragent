@@ -139,11 +139,12 @@ def render_job_tab() -> None:
 def render_ingest_tab() -> None:
     ocr_mode_label = st.selectbox(
         "视觉 OCR 模式",
-        ["自动（扫描件启用）", "始终使用视觉模型", "关闭"],
-        help="自动模式仅在 PDF 无文本或提取质量较低时调用视觉模型，以控制成本。",
+        ["智能体自动选择", "规则自动选择", "始终使用视觉模型", "关闭"],
+        help="智能体先调用文档探测 MCP 工具，再选择 Pandoc、pdfplumber 或视觉 OCR。",
     )
     ocr_mode = {
-        "自动（扫描件启用）": "auto",
+        "智能体自动选择": "agent",
+        "规则自动选择": "auto",
         "始终使用视觉模型": "always",
         "关闭": "off",
     }[ocr_mode_label]
