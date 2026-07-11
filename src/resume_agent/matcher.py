@@ -26,6 +26,7 @@ def match_resume(profile: ResumeProfile, resume_path: str, job: JobRequirement) 
             score=0.0,
             base_score=0.0,
             bonus_score=0.0,
+            semantic_bonus_evaluated=False,
             passed=False,
             hard_constraints_passed=False,
             hard_constraint_reasons=hard_reasons,
@@ -44,6 +45,7 @@ def match_resume(profile: ResumeProfile, resume_path: str, job: JobRequirement) 
         score=score,
         base_score=round(base_score, 1),
         bonus_score=round(bonus_score, 1),
+        semantic_bonus_evaluated=False,
         passed=base_score >= PASS_SCORE,
         hard_constraints_passed=True,
         hard_constraint_reasons=hard_reasons,
@@ -100,7 +102,6 @@ def evaluate_score_components(profile: ResumeProfile, job: JobRequirement) -> tu
 
     resume_skills = {skill.lower() for skill in profile.skills}
     required = {skill.lower() for skill in job.required_skills}
-    preferred = {skill.lower() for skill in job.preferred_skills}
 
     required_hits = required & resume_skills
     if required:
@@ -111,12 +112,7 @@ def evaluate_score_components(profile: ResumeProfile, job: JobRequirement) -> tu
         base_score += points
     reasons.append(f"基础分: 必备能力命中 {len(required_hits)}/{len(required)}，获得 {points:.1f} 分")
 
-    preferred_hits = preferred & resume_skills
-    if preferred:
-        bonus_score = bonus_max * len(preferred_hits) / len(preferred)
-    reasons.append(
-        f"加分项: 加分能力命中 {len(preferred_hits)}/{len(preferred)}，额外获得 {bonus_score:.1f}/{bonus_max:.1f} 分"
-    )
+    reasons.append(f"加分项: 待语义智能体依据项目/工作经历评估，当前 0.0/{bonus_max:.1f} 分")
 
     keyword_hits = [keyword for keyword in job.keywords if keyword.lower() in profile.raw_text.lower()]
     if job.keywords:

@@ -57,6 +57,7 @@ class MatchResult:
     score: float
     base_score: float
     bonus_score: float
+    semantic_bonus_evaluated: bool
     passed: bool
     hard_constraints_passed: bool
     hard_constraint_reasons: list[str]
