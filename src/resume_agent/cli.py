@@ -3,10 +3,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .extractor import extract_text
+from .extractor import extract_document
 from .matcher import match_resume
 from .models import JobRequirement
-from .parser import parse_resume_text
+from .parser import parse_resume_document
 from .storage import (
     archive_raw_resume,
     load_job,
@@ -41,8 +41,8 @@ def main() -> None:
 
 
 def ingest(file: Path, received_date: str) -> None:
-    text = extract_text(file)
-    profile = parse_resume_text(text, file, received_date)
+    document = extract_document(file)
+    profile = parse_resume_document(document, file, received_date)
     raw_path = archive_raw_resume(file, profile.metadata.resume_id, received_date)
     profile.metadata.source_file = str(raw_path)
     parsed_path = save_resume(profile)

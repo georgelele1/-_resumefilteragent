@@ -8,10 +8,10 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from src.resume_agent.extractor import extract_text
+from src.resume_agent.extractor import extract_document
 from src.resume_agent.matcher import PASS_SCORE, match_resume
 from src.resume_agent.models import JobRequirement
-from src.resume_agent.parser import parse_resume_text
+from src.resume_agent.parser import parse_resume_document
 from src.resume_agent.storage import (
     EXPORT_DIR,
     archive_raw_resume,
@@ -153,8 +153,8 @@ def render_ingest_tab() -> None:
             upload_path = date_upload_dir / uploaded_file.name
             upload_path.write_bytes(uploaded_file.getbuffer())
             try:
-                text = extract_text(upload_path)
-                profile = parse_resume_text(text, upload_path, str(received_date))
+                document = extract_document(upload_path)
+                profile = parse_resume_document(document, upload_path, str(received_date))
                 raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
                 profile.metadata.source_file = str(raw_path)
                 parsed_path = save_resume(profile)
