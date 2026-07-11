@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ResumeMetadata:
+    resume_id: str
+    candidate_name: str
+    birth_date: str | None
+    received_date: str
+    domain: str
+    source_file: str
+
+
+@dataclass
+class ResumeProfile:
+    metadata: ResumeMetadata
+    education_level: str | None = None
+    graduation_year: int | None = None
+    work_years: float = 0
+    skills: list[str] = field(default_factory=list)
+    experiences: list[dict[str, Any]] = field(default_factory=list)
+    raw_text: str = ""
+
+
+@dataclass
+class JobRequirement:
+    job_id: str
+    title: str
+    domain: str
+    min_education: str
+    min_work_years: float
+    required_skills: list[str]
+    min_age: int | None = None
+    max_age: int | None = None
+    preferred_skills: list[str] = field(default_factory=list)
+    keywords: list[str] = field(default_factory=list)
+    weights: dict[str, float] = field(
+        default_factory=lambda: {
+            "required_skills": 50,
+            "preferred_skills": 20,
+            "keywords": 20,
+            "domain": 10,
+        }
+    )
+
+
+@dataclass
+class MatchResult:
+    resume_id: str
+    candidate_name: str
+    job_id: str
+    job_title: str
+    score: float
+    passed: bool
+    hard_constraints_passed: bool
+    hard_constraint_reasons: list[str]
+    soft_score_reasons: list[str]
+    reasons: list[str]
+    resume_json_path: str

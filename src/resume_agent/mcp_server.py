@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import json
+import sys
+import traceback
+from typing import Any, Callable
+
+from . import mcp_tools
+
+
+SERVER_INFO = {"name": "resume-screening-mcp", "version": "0.1.0"}
+
+
+TOOLS: dict[str, dict[str, Any]] = {
+    "list_resume_dates": {
+        "description": "列出简历数据库中已有的收到日期。",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "handler": mcp_tools.list_resume_dates,
+    },
+    "fetch_resume_metadata": {
+        "description": "按收到日期和领域抓取简历 metadata 列表，不返回 raw_text，节省上下文和计算。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "received_date": {"type": "string", "description": "可选，格式 YYYY-MM-DD"},
+                "domain": {"type": "string", "description": "可选，例如 金融开发"},
+            },
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.fetch_resume_metadata,
+    },
+    "get_resume_json": {
+        "description": "按 resume_id 获取单份简历结构化 JSON。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"resume_id": {"type": "string"}},
+            "required": ["resume_id"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.get_resume_json,
+    },
+    "fetch_jobs": {
+        "description": "列出岗位数据库中的岗位 JSON。",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "handler": mcp_tools.fetch_jobs,
+    },
+    "get_job_json": {
+        "description": "按 job_id 获取岗位约束 JSON。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"job_id": {"type": "string"}},
+            "required": ["job_id"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.get_job_json,
+    },
+    "evaluate_resume_constraints": {
+        "description": "先执行硬约束，再在通过后返回软评分明细，用于解释单份简历是否适配岗位。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "resume_id": {"type": "string"},
+                "job_id": {"type": "string"},
+            },
+            "required": ["resume_id", "job_id"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.evaluate_resume_constraints,
+    },
+    "match_resume_to_job": {
+        "description": "对单份简历 JSON 和岗位 JSON 执行完整两步匹配。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "resume_id": {"type": "string"},
+                "job_id": {"type": "string"},
+            },
+            "required": ["resume_id", "job_id"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.match_resume_to_job,
+    },
+    "match_date_to_job": {
+        "description": "按收到日期批量匹配岗位，可导出通过初筛的 JSON/CSV。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "received_date": {"type": "string"},
+                "job_id": {"type": "string"},
+                "export_passed": {"type": "boolean", "default": True},
+            },
+            "required": ["received_date", "job_id"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.match_date_to_job,
+    },
+    "list_exports": {
+        "description": "列出已导出的初筛通过批次。",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "handler": mcp_tools.list_exports,
+    },
+}
+
+
+def main() -> None:
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        request = json.loads(line)
+        response = handle_request(request)
+        if response is not None:
+            sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+
+
+def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
+    method = request.get("method")
+    request_id = request.get("id")
+
+    try:
+        if method == "initialize":
+            return _result(
+                request_id,
+                {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": SERVER_INFO,
+                },
+            )
+        if method == "notifications/initialized":
+            return None
+        if method == "tools/list":
+            return _result(
+                request_id,
+                {
+                    "tools": [
+                        {
+                            "name": name,
+                            "description": spec["description"],
+                            "inputSchema": spec["inputSchema"],
+                        }
+                        for name, spec in TOOLS.items()
+                    ]
+                },
+            )
+        if method == "tools/call":
+            params = request.get("params", {})
+            name = params.get("name")
+            arguments = params.get("arguments", {})
+            if name not in TOOLS:
+                raise ValueError(f"未知工具: {name}")
+            handler: Callable[..., Any] = TOOLS[name]["handler"]
+            payload = handler(**arguments)
+            return _result(
+                request_id,
+                {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(payload, ensure_ascii=False, indent=2),
+                        }
+                    ]
+                },
+            )
+        raise ValueError(f"不支持的方法: {method}")
+    except Exception as exc:
+        return {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {
+                "code": -32000,
+                "message": str(exc),
+                "data": traceback.format_exc(),
+            },
+        }
+
+
+def _result(request_id: Any, result: Any) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "resume_id": "RES-20260711-dd527fee66",
+    "candidate_name": "张三",
+    "birth_date": "1996-03-12",
+    "received_date": "2026-07-11",
+    "domain": "金融开发",
+    "source_file": "C:\\Users\\Georgelele\\OneDrive\\桌面\\简历筛查\\data\\resumes\\raw\\2026-07-11\\RES-20260711-dd527fee66.txt"
+  },
+  "education_level": "本科",
+  "graduation_year": 2018,
+  "work_years": 5.0,
+  "skills": [
+    "Docker",
+    "FastAPI",
+    "Python",
+    "Redis",
+    "SQL",
+    "风控"
+  ],
+  "experiences": [
+    {
+      "summary": "5年后端开发经验"
+    },
+    {
+      "summary": "曾在金融科技公司负责支付接口、风控策略服务和高并发交易系统开发。"
+    }
+  ],
+  "raw_text": "姓名: 张三\n出生年月: 1996-03-12\n学历: 本科\n毕业: 2018\n5年后端开发经验\n技能: Python, SQL, Redis, Docker, FastAPI\n曾在金融科技公司负责支付接口、风控策略服务和高并发交易系统开发。"
+}

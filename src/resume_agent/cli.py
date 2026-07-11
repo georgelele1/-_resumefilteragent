@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from .extractor import extract_text
+from .matcher import match_resume
+from .models import JobRequirement
+from .parser import parse_resume_text
+from .storage import (
+    archive_raw_resume,
+    load_job,
+    load_resumes_by_date,
+    save_job,
+    save_match_export,
+    save_resume,
+)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="简历筛查智能体原型")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    ingest_parser = subparsers.add_parser("ingest", help="导入并解析简历")
+    ingest_parser.add_argument("file", type=Path)
+    ingest_parser.add_argument("--received-date", required=True, help="收到日期，格式 YYYY-MM-DD")
+
+    match_parser = subparsers.add_parser("match", help="按日期批量匹配岗位")
+    match_parser.add_argument("--date", required=True, help="收到日期，格式 YYYY-MM-DD")
+    match_parser.add_argument("--job-id", required=True)
+
+    subparsers.add_parser("init-samples", help="生成示例岗位和示例简历")
+
+    args = parser.parse_args()
+    if args.command == "ingest":
+        ingest(args.file, args.received_date)
+    elif args.command == "match":
+        match(args.date, args.job_id)
+    elif args.command == "init-samples":
+        init_samples()
+
+
+def ingest(file: Path, received_date: str) -> None:
+    text = extract_text(file)
+    profile = parse_resume_text(text, file, received_date)
+    raw_path = archive_raw_resume(file, profile.metadata.resume_id, received_date)
+    profile.metadata.source_file = str(raw_path)
+    parsed_path = save_resume(profile)
+    print(f"已入库: {parsed_path}")
+    print(f"简历ID: {profile.metadata.resume_id}")
+    print(f"领域分类: {profile.metadata.domain}")
+
+
+def match(received_date: str, job_id: str) -> None:
+    job = load_job(job_id)
+    resumes = load_resumes_by_date(received_date)
+    results = [match_resume(profile, str(path), job) for profile, path in resumes]
+    passed = [result for result in results if result.passed]
+    json_path, csv_path = save_match_export(received_date, job_id, passed)
+    print(f"匹配简历数: {len(results)}")
+    print(f"通过简历数: {len(passed)}")
+    print(f"JSON导出: {json_path}")
+    print(f"CSV导出: {csv_path}")
+
+
+def init_samples() -> None:
+    job = JobRequirement(
+        job_id="fintech_backend_engineer",
+        title="金融后端开发工程师",
+        domain="金融开发",
+        min_education="本科",
+        min_work_years=3,
+        required_skills=["Python", "SQL", "Redis"],
+        max_age=35,
+        preferred_skills=["Docker", "FastAPI", "风控"],
+        keywords=["金融", "支付", "风控", "接口", "高并发"],
+        weights={
+            "required_skills": 50,
+            "preferred_skills": 20,
+            "keywords": 20,
+            "domain": 10,
+        },
+    )
+    job_path = save_job(job)
+
+    sample_dir = Path("samples")
+    sample_dir.mkdir(exist_ok=True)
+    resume_path = sample_dir / "resume_zhang_san.txt"
+    resume_path.write_text(
+        "\n".join(
+            [
+                "姓名: 张三",
+                "出生年月: 1996-03-12",
+                "学历: 本科",
+                "毕业: 2018",
+                "5年后端开发经验",
+                "技能: Python, SQL, Redis, Docker, FastAPI",
+                "曾在金融科技公司负责支付接口、风控策略服务和高并发交易系统开发。",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    print(f"示例岗位: {job_path}")
+    print(f"示例简历: {resume_path}")
+
+
+if __name__ == "__main__":
+    main()

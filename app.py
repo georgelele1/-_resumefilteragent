@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from src.resume_agent.extractor import extract_text
+from src.resume_agent.matcher import PASS_SCORE, match_resume
+from src.resume_agent.models import JobRequirement
+from src.resume_agent.parser import parse_resume_text
+from src.resume_agent.storage import (
+    EXPORT_DIR,
+    archive_raw_resume,
+    ensure_dirs,
+    list_jobs,
+    load_job,
+    load_resumes_by_date,
+    save_job,
+    save_match_export,
+    save_resume,
+)
+
+
+UPLOAD_DIR = Path("data") / "uploads"
+DOMAINS = ["金融开发", "后端开发", "前端开发", "数据分析", "算法工程", "未分类"]
+EDUCATION_LEVELS = ["高中", "大专", "本科", "硕士", "博士"]
+
+
+st.set_page_config(page_title="简历筛查智能体 Demo", page_icon="📄", layout="wide")
+
+
+def main() -> None:
+    ensure_dirs()
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+    st.title("简历筛查智能体 Demo")
+    st.caption("硬约束先筛选，软约束 70 分以上进入初筛通过清单。")
+
+    overview_metrics()
+    tab_jobs, tab_ingest, tab_match, tab_exports = st.tabs(
+        ["岗位库", "简历入库", "批量筛查", "导出结果"]
+    )
+
+    with tab_jobs:
+        render_job_tab()
+    with tab_ingest:
+        render_ingest_tab()
+    with tab_match:
+        render_match_tab()
+    with tab_exports:
+        render_exports_tab()
+
+
+def overview_metrics() -> None:
+    jobs = list_jobs()
+    parsed_files = list((Path("data") / "resumes" / "parsed").glob("*/*/*.json"))
+    export_files = list(EXPORT_DIR.glob("matches_*.json"))
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("岗位数", len(jobs))
+    col2.metric("已入库简历", len(parsed_files))
+    col3.metric("通过线", f"{PASS_SCORE:.0f}分")
+    col4.metric("导出批次", len(export_files))
+
+
+def render_job_tab() -> None:
+    left, right = st.columns([0.95, 1.05], gap="large")
+
+    with left:
+        st.subheader("新增或更新岗位")
+        with st.form("job_form"):
+            job_id = st.text_input("岗位 ID", value="fintech_backend_engineer")
+            title = st.text_input("岗位名称", value="金融后端开发工程师")
+            domain = st.selectbox("岗位领域", DOMAINS, index=0)
+            min_education = st.selectbox("最低学历", EDUCATION_LEVELS, index=2)
+            min_work_years = st.number_input("最低工作年限", min_value=0.0, value=3.0, step=0.5)
+            use_min_age = st.checkbox("设置最低年龄")
+            min_age = st.number_input("最低年龄", min_value=16, max_value=80, value=22) if use_min_age else None
+            use_max_age = st.checkbox("设置最高年龄", value=True)
+            max_age = st.number_input("最高年龄", min_value=16, max_value=80, value=35) if use_max_age else None
+            required_skills = st.text_input("必备能力/技能，逗号分隔", value="Python,SQL,Redis")
+            preferred_skills = st.text_input("加分能力/技能，逗号分隔", value="Docker,FastAPI,风控")
+            keywords = st.text_input("岗位关键词，逗号分隔", value="金融,支付,风控,接口,高并发")
+            submitted = st.form_submit_button("保存岗位")
+
+        if submitted:
+            job = JobRequirement(
+                job_id=job_id.strip(),
+                title=title.strip(),
+                domain=domain,
+                min_education=min_education,
+                min_work_years=float(min_work_years),
+                min_age=int(min_age) if min_age is not None else None,
+                max_age=int(max_age) if max_age is not None else None,
+                required_skills=split_items(required_skills),
+                preferred_skills=split_items(preferred_skills),
+                keywords=split_items(keywords),
+                weights={
+                    "required_skills": 50,
+                    "preferred_skills": 20,
+                    "keywords": 20,
+                    "domain": 10,
+                },
+            )
+            path = save_job(job)
+            st.success(f"岗位已保存: {path}")
+
+    with right:
+        st.subheader("岗位库")
+        jobs = list_jobs()
+        if not jobs:
+            st.info("暂无岗位，请先新增岗位。")
+            return
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "岗位ID": job.job_id,
+                        "岗位": job.title,
+                        "领域": job.domain,
+                        "最低学历": job.min_education,
+                        "最低年限": job.min_work_years,
+                        "年龄": age_range_label(job),
+                        "必备技能": "、".join(job.required_skills),
+                    }
+                    for job in jobs
+                ]
+            ),
+            use_container_width=True,
+            hide_index=True,
+        )
+        selected = st.selectbox("查看岗位 JSON", [job.job_id for job in jobs])
+        st.json(asdict(load_job(selected)), expanded=False)
+
+
+def render_ingest_tab() -> None:
+    st.subheader("上传简历并自动入库")
+    received_date = st.date_input("简历收到日期", value=date.today())
+    files = st.file_uploader(
+        "上传简历文件",
+        type=["txt", "md", "pdf", "docx"],
+        accept_multiple_files=True,
+    )
+
+    if st.button("解析并入库", type="primary", disabled=not files):
+        rows = []
+        for uploaded_file in files or []:
+            date_upload_dir = UPLOAD_DIR / str(received_date)
+            date_upload_dir.mkdir(parents=True, exist_ok=True)
+            upload_path = date_upload_dir / uploaded_file.name
+            upload_path.write_bytes(uploaded_file.getbuffer())
+            try:
+                text = extract_text(upload_path)
+                profile = parse_resume_text(text, upload_path, str(received_date))
+                raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
+                profile.metadata.source_file = str(raw_path)
+                parsed_path = save_resume(profile)
+                rows.append(
+                    {
+                        "状态": "成功",
+                        "文件": uploaded_file.name,
+                        "简历ID": profile.metadata.resume_id,
+                        "姓名": profile.metadata.candidate_name,
+                        "领域": profile.metadata.domain,
+                        "学历": profile.education_level,
+                        "年限": profile.work_years,
+                        "JSON路径": str(parsed_path),
+                    }
+                )
+            except Exception as exc:  # Streamlit demo keeps per-file failures visible.
+                rows.append({"状态": "失败", "文件": uploaded_file.name, "错误": str(exc)})
+
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+
+def render_match_tab() -> None:
+    st.subheader("按日期批量筛查")
+    jobs = list_jobs()
+    if not jobs:
+        st.warning("请先在岗位库中创建岗位。")
+        return
+
+    dates = available_resume_dates()
+    col1, col2 = st.columns(2)
+    selected_date = col1.selectbox("简历收到日期", dates if dates else [str(date.today())])
+    job_id = col2.selectbox("目标岗位", [job.job_id for job in jobs])
+
+    if st.button("开始筛查", type="primary"):
+        job = load_job(job_id)
+        resumes = load_resumes_by_date(selected_date)
+        results = [match_resume(profile, str(path), job) for profile, path in resumes]
+        passed = [result for result in results if result.passed]
+        json_path, csv_path = save_match_export(selected_date, job_id, passed)
+
+        st.success(f"筛查完成，通过 {len(passed)} / {len(results)} 份简历。")
+        st.caption(f"导出 JSON: {json_path}")
+        st.caption(f"导出 CSV: {csv_path}")
+        render_match_results(results)
+
+
+def render_exports_tab() -> None:
+    st.subheader("已导出的通过清单")
+    files = sorted(EXPORT_DIR.glob("matches_*.json"), reverse=True)
+    if not files:
+        st.info("暂无导出结果。")
+        return
+
+    selected = st.selectbox("选择导出批次", files, format_func=lambda path: path.name)
+    data = json.loads(selected.read_text(encoding="utf-8"))
+    if data:
+        st.dataframe(export_rows(data), use_container_width=True, hide_index=True)
+    else:
+        st.info("该批次没有通过初筛的候选人。")
+    with st.expander("查看原始 JSON"):
+        st.json(data, expanded=False)
+
+
+def render_match_results(results) -> None:
+    if not results:
+        st.info("该日期暂无已入库简历。")
+        return
+
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "姓名": result.candidate_name,
+                    "简历ID": result.resume_id,
+                    "分数": result.score,
+                    "硬约束": "通过" if result.hard_constraints_passed else "失败",
+                    "初筛": "通过" if result.passed else "淘汰",
+                    "原因": "；".join(result.reasons),
+                }
+                for result in results
+            ]
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+
+def available_resume_dates() -> list[str]:
+    root = Path("data") / "resumes" / "parsed"
+    if not root.exists():
+        return []
+    return sorted([path.name for path in root.iterdir() if path.is_dir()], reverse=True)
+
+
+def split_items(value: str) -> list[str]:
+    return [item.strip() for item in value.replace("，", ",").split(",") if item.strip()]
+
+
+def age_range_label(job: JobRequirement) -> str:
+    if job.min_age is None and job.max_age is None:
+        return "不限"
+    if job.min_age is None:
+        return f"<= {job.max_age}"
+    if job.max_age is None:
+        return f">= {job.min_age}"
+    return f"{job.min_age}-{job.max_age}"
+
+
+def export_rows(data: list[dict]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "姓名": item["candidate_name"],
+                "简历ID": item["resume_id"],
+                "岗位": item["job_title"],
+                "分数": item["score"],
+                "硬约束": "通过" if item.get("hard_constraints_passed") else "失败",
+                "JSON路径": item["resume_json_path"],
+            }
+            for item in data
+        ]
+    )
+
+
+if __name__ == "__main__":
+    main()

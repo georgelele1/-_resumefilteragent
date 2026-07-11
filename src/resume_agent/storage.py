@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from .models import JobRequirement, MatchResult, ResumeProfile
+
+
+ROOT = Path.cwd()
+DATA_DIR = ROOT / "data"
+JOBS_DIR = DATA_DIR / "jobs"
+RAW_RESUME_DIR = DATA_DIR / "resumes" / "raw"
+PARSED_RESUME_DIR = DATA_DIR / "resumes" / "parsed"
+EXPORT_DIR = ROOT / "exports"
+
+
+def ensure_dirs() -> None:
+    for path in [JOBS_DIR, RAW_RESUME_DIR, PARSED_RESUME_DIR, EXPORT_DIR]:
+        path.mkdir(parents=True, exist_ok=True)
+
+
+def write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_job(job: JobRequirement) -> Path:
+    ensure_dirs()
+    path = JOBS_DIR / f"{job.job_id}.json"
+    write_json(path, asdict(job))
+    return path
+
+
+def load_job(job_id: str) -> JobRequirement:
+    data = read_json(JOBS_DIR / f"{job_id}.json")
+    return JobRequirement(**data)
+
+
+def list_jobs() -> list[JobRequirement]:
+    ensure_dirs()
+    return [JobRequirement(**read_json(path)) for path in sorted(JOBS_DIR.glob("*.json"))]
+
+
+def archive_raw_resume(source: Path, resume_id: str, received_date: str) -> Path:
+    ensure_dirs()
+    target = RAW_RESUME_DIR / received_date / f"{resume_id}{source.suffix.lower()}"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+    return target
+
+
+def save_resume(profile: ResumeProfile) -> Path:
+    ensure_dirs()
+    meta = profile.metadata
+    path = PARSED_RESUME_DIR / meta.received_date / meta.domain / f"{meta.resume_id}.json"
+    write_json(path, asdict(profile))
+    return path
+
+
+def load_resumes_by_date(received_date: str) -> list[tuple[ResumeProfile, Path]]:
+    root = PARSED_RESUME_DIR / received_date
+    if not root.exists():
+        return []
+
+    results: list[tuple[ResumeProfile, Path]] = []
+    for path in sorted(root.glob("*/*.json")):
+        data = read_json(path)
+        metadata = data.pop("metadata")
+        from .models import ResumeMetadata
+
+        results.append((ResumeProfile(metadata=ResumeMetadata(**metadata), **data), path))
+    return results
+
+
+def save_match_export(received_date: str, job_id: str, results: list[MatchResult]) -> tuple[Path, Path]:
+    ensure_dirs()
+    json_path = EXPORT_DIR / f"matches_{received_date}_{job_id}.json"
+    csv_path = EXPORT_DIR / f"matches_{received_date}_{job_id}.csv"
+    write_json(json_path, [asdict(result) for result in results])
+
+    lines = [
+        "resume_id,candidate_name,job_id,job_title,score,passed,hard_constraints_passed,resume_json_path"
+    ]
+    for result in results:
+        lines.append(
+            ",".join(
+                [
+                    result.resume_id,
+                    result.candidate_name,
+                    result.job_id,
+                    result.job_title,
+                    f"{result.score:.1f}",
+                    str(result.passed).lower(),
+                    str(result.hard_constraints_passed).lower(),
+                    result.resume_json_path,
+                ]
+            )
+        )
+    csv_path.write_text("\n".join(lines), encoding="utf-8")
+    return json_path, csv_path

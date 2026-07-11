@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "resume-screening": {
+      "command": "python",
+      "args": [
+        "-m",
+        "src.resume_agent.mcp_server"
+      ],
+      "cwd": "C:\\Users\\Georgelele\\OneDrive\\桌面\\简历筛查"
+    }
+  }
+}

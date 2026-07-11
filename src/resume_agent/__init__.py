@@ -1,0 +1,2 @@
+"""Resume screening agent prototype."""
+

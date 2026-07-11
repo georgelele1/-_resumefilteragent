@@ -1,0 +1,2 @@
+resume_id,candidate_name,job_id,job_title,score,passed,hard_constraints_passed,resume_json_path
+RES-20260711-dd527fee66,张三,fintech_backend_engineer,金融后端开发工程师,100.0,true,true,C:\Users\Georgelele\OneDrive\桌面\简历筛查\data\resumes\parsed\2026-07-11\金融开发\RES-20260711-dd527fee66.json
