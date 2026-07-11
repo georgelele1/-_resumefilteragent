@@ -203,7 +203,9 @@ def render_match_tab() -> None:
     reserve_percent = int(
         pool_col2.slider("储备名单比例（占 Top K）", min_value=0, max_value=50, value=10, step=1)
     )
-    result_key = f"batch_match:{selected_date}:{job_id}"
+    # Version the cache key so objects created before a MatchResult schema change
+    # are never reused after Streamlit hot reloads the application.
+    result_key = f"batch_match:v2:{selected_date}:{job_id}"
 
     if st.button("开始筛查", type="primary"):
         job = load_job(job_id)
@@ -258,14 +260,16 @@ def render_match_results(results) -> None:
         pd.DataFrame(
             [
                 {
-                    "姓名": result.candidate_name,
-                    "简历ID": result.resume_id,
-                    "基础分（100分制）": result.base_score,
-                    "加分": result.bonus_score,
-                    "总分": result.score,
-                    "硬约束": "通过" if result.hard_constraints_passed else "失败",
-                    "初筛": "通过" if result.passed else "淘汰",
-                    "原因": "；".join(result.reasons),
+                    "姓名": _match_value(result, "candidate_name", "未知"),
+                    "简历ID": _match_value(result, "resume_id", ""),
+                    "基础分（100分制）": _match_value(
+                        result, "base_score", _match_value(result, "score", 0)
+                    ),
+                    "加分": _match_value(result, "bonus_score", 0),
+                    "总分": _match_value(result, "score", 0),
+                    "硬约束": "通过" if _match_value(result, "hard_constraints_passed", False) else "失败",
+                    "初筛": "通过" if _match_value(result, "passed", False) else "淘汰",
+                    "原因": "；".join(_match_value(result, "reasons", [])),
                 }
                 for result in results
             ]
@@ -277,8 +281,11 @@ def render_match_results(results) -> None:
 
 def build_candidate_pools(results, top_k: int, reserve_percent: int):
     eligible = sorted(
-        (result for result in results if result.passed),
-        key=lambda result: (-result.score, result.resume_id),
+        (result for result in results if _match_value(result, "passed", False)),
+        key=lambda result: (
+            -_match_value(result, "score", 0),
+            _match_value(result, "resume_id", ""),
+        ),
     )
     reserve_size = (top_k * reserve_percent + 99) // 100
     return eligible[:top_k], eligible[top_k : top_k + reserve_size]
@@ -294,12 +301,12 @@ def render_candidate_pool(candidates, title: str) -> None:
             [
                 {
                     "排名": index,
-                    "姓名": item.candidate_name,
-                    "简历ID": item.resume_id,
-                    "基础分": item.base_score,
-                    "加分": item.bonus_score,
-                    "总分": item.score,
-                    "岗位": item.job_title,
+                    "姓名": _match_value(item, "candidate_name", "未知"),
+                    "简历ID": _match_value(item, "resume_id", ""),
+                    "基础分": _match_value(item, "base_score", _match_value(item, "score", 0)),
+                    "加分": _match_value(item, "bonus_score", 0),
+                    "总分": _match_value(item, "score", 0),
+                    "岗位": _match_value(item, "job_title", ""),
                 }
                 for index, item in enumerate(candidates, start=1)
             ]
@@ -318,7 +325,7 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
     st.markdown(f"### {title}")
 
     def value(item, name: str, default=None):
-        return item.get(name, default) if isinstance(item, dict) else getattr(item, name, default)
+        return _match_value(item, name, default)
 
     selected = st.selectbox(
         "选择候选人",
@@ -400,6 +407,10 @@ def _safe_project_file(path_value: str, suffixes: set[str]) -> Path | None:
     if root not in path.parents or path.suffix.lower() not in suffixes or not path.is_file():
         return None
     return path
+
+
+def _match_value(item, name: str, default=None):
+    return item.get(name, default) if isinstance(item, dict) else getattr(item, name, default)
 
 
 @st.cache_data(show_spinner=False)
