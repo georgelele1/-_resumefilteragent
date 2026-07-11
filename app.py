@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -30,6 +31,22 @@ DOMAINS = ["金融开发", "后端开发", "前端开发", "数据分析", "算�
 EDUCATION_LEVELS = ["高中", "大专", "本科", "硕士", "博士"]
 
 
+def _load_local_env() -> None:
+    """Load simple KEY=VALUE entries without ever displaying or persisting secrets."""
+    path = Path(".env")
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+_load_local_env()
+
+
 st.set_page_config(page_title="简历筛查智能体 Demo", page_icon="📄", layout="wide")
 
 
@@ -37,6 +54,7 @@ def main() -> None:
     ensure_dirs()
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+    configure_model_access()
     st.title("简历筛查智能体 Demo")
     st.caption("硬约束先筛选，软约束 70 分以上进入初筛通过清单。")
 
@@ -53,6 +71,22 @@ def main() -> None:
         render_match_tab()
     with tab_exports:
         render_exports_tab()
+
+
+def configure_model_access() -> None:
+    st.sidebar.subheader("智能体模型")
+    api_key = st.sidebar.text_input(
+        "OpenAI API Key",
+        type="password",
+        help="仅保存在当前 Streamlit 会话和进程内存中，不写入项目文件。",
+        key="openai_api_key_input",
+    )
+    if api_key:
+        os.environ["OPENAI_API_KEY"] = api_key.strip()
+    if os.getenv("OPENAI_API_KEY"):
+        st.sidebar.success("分析智能体已就绪")
+    else:
+        st.sidebar.info("输入 API Key 后可使用简历分析智能体")
 
 
 def overview_metrics() -> None:
@@ -322,6 +356,8 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
         st.info("本批次没有可供人工查看的合格简历。")
         return
 
+    candidates = [refresh_candidate_score(item) for item in candidates]
+
     st.markdown(f"### {title}")
 
     def value(item, name: str, default=None):
@@ -411,6 +447,28 @@ def _safe_project_file(path_value: str, suffixes: set[str]) -> Path | None:
 
 def _match_value(item, name: str, default=None):
     return item.get(name, default) if isinstance(item, dict) else getattr(item, name, default)
+
+
+def refresh_candidate_score(item):
+    """Recalculate legacy export rows with the current scoring model."""
+    if not isinstance(item, dict):
+        return item
+    resume_id = item.get("resume_id")
+    job_id = item.get("job_id")
+    if not resume_id or not job_id:
+        return item
+    try:
+        current = load_current_match(resume_id, job_id)
+        return item | current
+    except Exception:
+        return item
+
+
+@st.cache_data(show_spinner=False)
+def load_current_match(resume_id: str, job_id: str) -> dict:
+    from src.resume_agent.mcp_tools import match_resume_to_job
+
+    return match_resume_to_job(resume_id, job_id)["match"]
 
 
 @st.cache_data(show_spinner=False)
