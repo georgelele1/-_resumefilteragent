@@ -16,7 +16,10 @@ from src.resume_agent.parser import parse_resume_document
 from src.resume_agent.storage import (
     EXPORT_DIR,
     archive_raw_resume,
+    delete_resume,
     ensure_dirs,
+    iter_resume_records,
+    list_resume_domains,
     list_jobs,
     load_job,
     load_resumes_by_date,
@@ -60,14 +63,16 @@ def main() -> None:
     st.caption("硬约束先筛选，软约束 70 分以上进入初筛通过清单。")
 
     overview_metrics()
-    tab_jobs, tab_ingest, tab_match, tab_exports = st.tabs(
-        ["岗位库", "简历入库", "批量筛查", "导出结果"]
+    tab_jobs, tab_ingest, tab_library, tab_match, tab_exports = st.tabs(
+        ["岗位库", "简历入库", "简历库", "批量筛查", "导出结果"]
     )
 
     with tab_jobs:
         render_job_tab()
     with tab_ingest:
         render_ingest_tab()
+    with tab_library:
+        render_resume_library_tab()
     with tab_match:
         render_match_tab()
     with tab_exports:
@@ -222,17 +227,82 @@ def render_ingest_tab() -> None:
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
+def render_resume_library_tab() -> None:
+    st.subheader("按类别管理简历")
+    records = iter_resume_records()
+    if not records:
+        st.info("暂无已入库简历。")
+        return
+
+    domains = ["全部"] + list_resume_domains()
+    dates = ["全部"] + available_resume_dates()
+    col1, col2 = st.columns(2)
+    selected_domain = col1.selectbox("简历类别", domains)
+    selected_date = col2.selectbox("收到日期", dates)
+
+    filtered = []
+    for data, path in records:
+        metadata = data.get("metadata", {})
+        if selected_domain != "全部" and metadata.get("domain") != selected_domain:
+            continue
+        if selected_date != "全部" and metadata.get("received_date") != selected_date:
+            continue
+        filtered.append((data, path))
+
+    if not filtered:
+        st.info("当前筛选条件下没有简历。")
+        return
+
+    st.dataframe(
+        pd.DataFrame([resume_library_row(data, path) for data, path in filtered]),
+        width="stretch",
+        hide_index=True,
+    )
+
+    options = [data.get("metadata", {}).get("resume_id", "") for data, _ in filtered]
+    selected_resume_id = st.selectbox(
+        "选择要查看或删除的简历",
+        options,
+        format_func=lambda resume_id: library_resume_label(filtered, resume_id),
+    )
+    selected_data, selected_path = next(
+        (item for item in filtered if item[0].get("metadata", {}).get("resume_id") == selected_resume_id),
+        filtered[0],
+    )
+    with st.expander("查看简历 JSON", expanded=False):
+        st.caption(str(selected_path))
+        st.json(selected_data, expanded=False)
+
+    confirm = st.checkbox(
+        f"确认删除 {selected_data.get('metadata', {}).get('candidate_name', '未知候选人')} 的解析 JSON 和原始简历文件",
+        key=f"delete_confirm_{selected_resume_id}",
+    )
+    if st.button("删除该简历", type="secondary", disabled=not confirm, key=f"delete_{selected_resume_id}"):
+        try:
+            result = delete_resume(selected_resume_id)
+            st.success(f"已删除 {len(result['deleted'])} 个文件。")
+            st.cache_data.clear()
+            st.rerun()
+        except Exception as exc:
+            st.error(f"删除失败：{exc}")
+
+
 def render_match_tab() -> None:
-    st.subheader("按日期批量筛查")
+    st.subheader("批量筛查")
     jobs = list_jobs()
     if not jobs:
         st.warning("请先在岗位库中创建岗位。")
         return
 
     dates = available_resume_dates()
-    col1, col2 = st.columns(2)
-    selected_date = col1.selectbox("简历收到日期", dates if dates else [str(date.today())])
-    job_id = col2.selectbox("目标岗位", [job.job_id for job in jobs])
+    domains = list_resume_domains()
+    col1, col2, col3 = st.columns(3)
+    scope = col1.radio("筛查范围", ["按类别", "按日期"], horizontal=True)
+    if scope == "按类别":
+        selected_scope_value = col2.selectbox("简历类别", domains if domains else DOMAINS)
+    else:
+        selected_scope_value = col2.selectbox("简历收到日期", dates if dates else [str(date.today())])
+    job_id = col3.selectbox("目标岗位", [job.job_id for job in jobs])
     pool_col1, pool_col2 = st.columns(2)
     top_k = int(pool_col1.number_input("预选人数 Top K", min_value=1, value=100, step=1))
     reserve_percent = int(
@@ -245,11 +315,18 @@ def render_match_tab() -> None:
     )
     # Version the cache key so objects created before a MatchResult schema change
     # are never reused after Streamlit hot reloads the application.
-    result_key = f"batch_match:v3:{selected_date}:{job_id}"
+    result_key = f"batch_match:v4:{scope}:{selected_scope_value}:{job_id}"
 
     if st.button("开始筛查", type="primary"):
         job = load_job(job_id)
-        resumes = load_resumes_by_date(selected_date)
+        if scope == "按类别":
+            from src.resume_agent.storage import load_resumes_by_domain
+
+            resumes = load_resumes_by_domain(selected_scope_value)
+            export_label = f"domain_{selected_scope_value}"
+        else:
+            resumes = load_resumes_by_date(selected_scope_value)
+            export_label = selected_scope_value
         results = [match_resume(profile, str(path), job) for profile, path in resumes]
         if semantic_bonus:
             from src.resume_agent.semantic_scorer import apply_semantic_bonus
@@ -265,7 +342,7 @@ def render_match_tab() -> None:
                 progress.progress(index / max(1, len(eligible)), text=f"语义加分 {index}/{len(eligible)}")
             progress.empty()
         passed = [result for result in results if result.passed]
-        json_path, csv_path = save_match_export(selected_date, job_id, passed)
+        json_path, csv_path = save_match_export(export_label, job_id, passed)
 
         st.success(f"筛查完成，通过 {len(passed)} / {len(results)} 份简历。")
         st.caption(f"导出 JSON: {json_path}")
@@ -330,6 +407,33 @@ def render_match_results(results) -> None:
         width="stretch",
         hide_index=True,
     )
+
+
+def resume_library_row(data: dict, path: Path) -> dict:
+    metadata = data.get("metadata", {})
+    return {
+        "姓名": metadata.get("candidate_name", "未知"),
+        "简历ID": metadata.get("resume_id", ""),
+        "类别": metadata.get("domain", ""),
+        "收到日期": metadata.get("received_date", ""),
+        "学历": data.get("education_level") or "未知",
+        "年龄": data.get("age") if data.get("age") is not None else "未知",
+        "工作年限": data.get("work_years", 0),
+        "技能": "、".join(data.get("skills", [])[:8]),
+        "JSON路径": str(path),
+    }
+
+
+def library_resume_label(records: list[tuple[dict, Path]], resume_id: str) -> str:
+    for data, _ in records:
+        metadata = data.get("metadata", {})
+        if metadata.get("resume_id") == resume_id:
+            return (
+                f"{metadata.get('candidate_name', '未知候选人')} · "
+                f"{metadata.get('domain', '未分类')} · "
+                f"{metadata.get('received_date', '')} · {resume_id}"
+            )
+    return resume_id
 
 
 def build_candidate_pools(results, top_k: int, reserve_percent: int):

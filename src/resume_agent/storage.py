@@ -64,6 +64,17 @@ def save_resume(profile: ResumeProfile) -> Path:
     return path
 
 
+def iter_resume_records() -> list[tuple[dict[str, Any], Path]]:
+    if not PARSED_RESUME_DIR.exists():
+        return []
+    records: list[tuple[dict[str, Any], Path]] = []
+    for path in sorted(PARSED_RESUME_DIR.glob("*/*/*.json")):
+        data = read_json(path)
+        backfill_derived_fields(data)
+        records.append((data, path))
+    return records
+
+
 def load_resumes_by_date(received_date: str) -> list[tuple[ResumeProfile, Path]]:
     root = PARSED_RESUME_DIR / received_date
     if not root.exists():
@@ -78,6 +89,60 @@ def load_resumes_by_date(received_date: str) -> list[tuple[ResumeProfile, Path]]
 
         results.append((ResumeProfile(metadata=ResumeMetadata(**metadata), **data), path))
     return results
+
+
+def load_resumes_by_domain(domain: str) -> list[tuple[ResumeProfile, Path]]:
+    results: list[tuple[ResumeProfile, Path]] = []
+    for data, path in iter_resume_records():
+        metadata = data.pop("metadata")
+        if metadata.get("domain") != domain:
+            continue
+        from .models import ResumeMetadata
+
+        results.append((ResumeProfile(metadata=ResumeMetadata(**metadata), **data), path))
+    return results
+
+
+def list_resume_domains() -> list[str]:
+    domains = {
+        data.get("metadata", {}).get("domain")
+        for data, _ in iter_resume_records()
+        if data.get("metadata", {}).get("domain")
+    }
+    return sorted(domains)
+
+
+def find_resume_path(resume_id: str) -> Path | None:
+    if not PARSED_RESUME_DIR.exists():
+        return None
+    matches = list(PARSED_RESUME_DIR.glob(f"*/*/{resume_id}.json"))
+    return matches[0] if matches else None
+
+
+def delete_resume(resume_id: str) -> dict[str, list[str]]:
+    parsed_path = find_resume_path(resume_id)
+    if parsed_path is None:
+        raise ValueError(f"未找到简历: {resume_id}")
+    data = read_json(parsed_path)
+    source_value = data.get("metadata", {}).get("source_file")
+    deleted: list[str] = []
+    skipped: list[str] = []
+
+    for path in [parsed_path, _safe_project_path(source_value)]:
+        if path is None:
+            continue
+        if path.exists() and path.is_file():
+            path.unlink()
+            deleted.append(str(path))
+        else:
+            skipped.append(str(path))
+
+    _prune_empty_dirs(parsed_path.parent, PARSED_RESUME_DIR)
+    if source_value:
+        source_path = _safe_project_path(source_value)
+        if source_path is not None:
+            _prune_empty_dirs(source_path.parent, RAW_RESUME_DIR)
+    return {"deleted": deleted, "skipped": skipped}
 
 
 def save_match_export(received_date: str, job_id: str, results: list[MatchResult]) -> tuple[Path, Path]:
@@ -133,3 +198,27 @@ def backfill_derived_fields(data: dict[str, Any]) -> None:
 
 def _looks_like_title_name(value: str) -> bool:
     return any(token in value for token in ["项目", "Agent", "AI-", "系统", "应用", "开发"])
+
+
+def _safe_project_path(path_value: str | None) -> Path | None:
+    if not path_value:
+        return None
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = ROOT / path
+    path = path.resolve()
+    root = ROOT.resolve()
+    if path == root or root not in path.parents:
+        return None
+    return path
+
+
+def _prune_empty_dirs(start: Path, stop: Path) -> None:
+    stop = stop.resolve()
+    current = start.resolve()
+    while current != stop and stop in current.parents:
+        try:
+            current.rmdir()
+        except OSError:
+            break
+        current = current.parent
