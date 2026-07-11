@@ -30,3 +30,8 @@ tmp/
 # Keep project fixtures/configuration trackable when needed.
 !data/jobs/
 !data/jobs/*.json
+
+# Keep sample resumes and example parsing outputs trackable.
+# 任务要求提交“示例简历的解析结果输出”，示例结果统一放在 samples/output/。
+!samples/
+!samples/**

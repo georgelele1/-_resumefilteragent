@@ -1,0 +1,30 @@
+{
+  "job_id": "finance_analyzer",
+  "title": "金融分析师",
+  "domain": "金融开发",
+  "min_education": "博士",
+  "min_work_years": 0.0,
+  "required_skills": [
+    "数据分析",
+    "数据挖掘"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "风控",
+    "LLM"
+  ],
+  "keywords": [
+    "金融",
+    "支付",
+    "风控",
+    "接口",
+    "高并发"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}

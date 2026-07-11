@@ -3,14 +3,14 @@
   "title": "金融后端开发工程师",
   "domain": "金融开发",
   "min_education": "本科",
-  "min_work_years": 3,
+  "min_work_years": 0.0,
   "required_skills": [
     "Python",
     "SQL",
     "Redis"
   ],
   "min_age": null,
-  "max_age": 35,
+  "max_age": 30,
   "preferred_skills": [
     "Docker",
     "FastAPI",

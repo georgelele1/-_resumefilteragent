@@ -1,0 +1,32 @@
+[
+  {
+    "resume_id": "RES-20260711-dd527fee66",
+    "candidate_name": "张三",
+    "job_id": "fintech_backend_engineer",
+    "job_title": "金融后端开发工程师",
+    "score": 100.0,
+    "passed": true,
+    "hard_constraints_passed": true,
+    "hard_constraint_reasons": [
+      "硬约束通过: 学历满足最低要求 本科",
+      "硬约束通过: 工作年限 5年 >= 0年",
+      "硬约束通过: 年龄 30岁 <= 30岁"
+    ],
+    "soft_score_reasons": [
+      "软评分: 必备能力/技能命中 3/3",
+      "软评分: 加分能力/技能命中 3/3",
+      "软评分: 岗位关键词命中 5/5",
+      "软评分: 领域分类匹配 金融开发"
+    ],
+    "reasons": [
+      "硬约束通过: 学历满足最低要求 本科",
+      "硬约束通过: 工作年限 5年 >= 0年",
+      "硬约束通过: 年龄 30岁 <= 30岁",
+      "软评分: 必备能力/技能命中 3/3",
+      "软评分: 加分能力/技能命中 3/3",
+      "软评分: 岗位关键词命中 5/5",
+      "软评分: 领域分类匹配 金融开发"
+    ],
+    "resume_json_path": "C:\\Users\\Georgelele\\OneDrive\\桌面\\简历筛查\\data\\resumes\\parsed\\2026-07-11\\金融开发\\RES-20260711-dd527fee66.json"
+  }
+]
