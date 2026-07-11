@@ -55,6 +55,8 @@ class MatchResult:
     job_id: str
     job_title: str
     score: float
+    base_score: float
+    bonus_score: float
     passed: bool
     hard_constraints_passed: bool
     hard_constraint_reasons: list[str]

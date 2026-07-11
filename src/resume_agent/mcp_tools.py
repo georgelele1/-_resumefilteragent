@@ -4,7 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .matcher import evaluate_hard_constraints, evaluate_soft_score, match_resume
+from .matcher import evaluate_hard_constraints, evaluate_score_components, match_resume
 from .models import ResumeMetadata, ResumeProfile
 from .storage import (
     EXPORT_DIR,
@@ -190,11 +190,14 @@ def evaluate_resume_constraints(resume_id: str, job_id: str) -> dict[str, Any]:
             "soft_score": None,
             "soft_score_reasons": [],
         }
-    soft_score, soft_reasons = evaluate_soft_score(profile, job)
+    base_score, bonus_score, soft_reasons = evaluate_score_components(profile, job)
     return {
         "hard_constraints_passed": True,
         "hard_constraint_reasons": hard_reasons,
-        "soft_score": round(soft_score, 1),
+        "base_score": round(base_score, 1),
+        "bonus_score": round(bonus_score, 1),
+        "total_score": round(base_score + bonus_score, 1),
+        "soft_score": round(base_score + bonus_score, 1),
         "soft_score_reasons": soft_reasons,
     }
 

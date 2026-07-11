@@ -8,10 +8,10 @@ from .parser import EDUCATION_ORDER
 
 PASS_SCORE = 70.0
 DEFAULT_SOFT_WEIGHTS = {
-    "required_skills": 50,
+    "required_skills": 60,
     "preferred_skills": 20,
-    "keywords": 20,
-    "domain": 10,
+    "keywords": 25,
+    "domain": 15,
 }
 
 
@@ -24,6 +24,8 @@ def match_resume(profile: ResumeProfile, resume_path: str, job: JobRequirement) 
             job_id=job.job_id,
             job_title=job.title,
             score=0.0,
+            base_score=0.0,
+            bonus_score=0.0,
             passed=False,
             hard_constraints_passed=False,
             hard_constraint_reasons=hard_reasons,
@@ -32,15 +34,17 @@ def match_resume(profile: ResumeProfile, resume_path: str, job: JobRequirement) 
             resume_json_path=resume_path,
         )
 
-    score, soft_reasons = evaluate_soft_score(profile, job)
-    score = round(min(score, 100.0), 1)
+    base_score, bonus_score, soft_reasons = evaluate_score_components(profile, job)
+    score = round(base_score + bonus_score, 1)
     return MatchResult(
         resume_id=profile.metadata.resume_id,
         candidate_name=profile.metadata.candidate_name,
         job_id=job.job_id,
         job_title=job.title,
         score=score,
-        passed=score >= PASS_SCORE,
+        base_score=round(base_score, 1),
+        bonus_score=round(bonus_score, 1),
+        passed=base_score >= PASS_SCORE,
         hard_constraints_passed=True,
         hard_constraint_reasons=hard_reasons,
         soft_score_reasons=soft_reasons,
@@ -84,9 +88,15 @@ def evaluate_hard_constraints(profile: ResumeProfile, job: JobRequirement) -> tu
 
 
 def evaluate_soft_score(profile: ResumeProfile, job: JobRequirement) -> tuple[float, list[str]]:
-    score = 0.0
+    base_score, bonus_score, reasons = evaluate_score_components(profile, job)
+    return base_score + bonus_score, reasons
+
+
+def evaluate_score_components(profile: ResumeProfile, job: JobRequirement) -> tuple[float, float, list[str]]:
+    base_score = 0.0
+    bonus_score = 0.0
     reasons: list[str] = []
-    weights = _soft_weights(job)
+    base_weights, bonus_max = _score_weights(job)
 
     resume_skills = {skill.lower() for skill in profile.skills}
     required = {skill.lower() for skill in job.required_skills}
@@ -94,26 +104,37 @@ def evaluate_soft_score(profile: ResumeProfile, job: JobRequirement) -> tuple[fl
 
     required_hits = required & resume_skills
     if required:
-        score += weights["required_skills"] * len(required_hits) / len(required)
-    reasons.append(f"软评分: 必备能力/技能命中 {len(required_hits)}/{len(required)}")
+        points = base_weights["required_skills"] * len(required_hits) / len(required)
+        base_score += points
+    else:
+        points = base_weights["required_skills"]
+        base_score += points
+    reasons.append(f"基础分: 必备能力命中 {len(required_hits)}/{len(required)}，获得 {points:.1f} 分")
 
     preferred_hits = preferred & resume_skills
     if preferred:
-        score += weights["preferred_skills"] * len(preferred_hits) / len(preferred)
-    reasons.append(f"软评分: 加分能力/技能命中 {len(preferred_hits)}/{len(preferred)}")
+        bonus_score = bonus_max * len(preferred_hits) / len(preferred)
+    reasons.append(
+        f"加分项: 加分能力命中 {len(preferred_hits)}/{len(preferred)}，额外获得 {bonus_score:.1f}/{bonus_max:.1f} 分"
+    )
 
     keyword_hits = [keyword for keyword in job.keywords if keyword.lower() in profile.raw_text.lower()]
     if job.keywords:
-        score += weights["keywords"] * len(keyword_hits) / len(job.keywords)
-    reasons.append(f"软评分: 岗位关键词命中 {len(keyword_hits)}/{len(job.keywords)}")
+        points = base_weights["keywords"] * len(keyword_hits) / len(job.keywords)
+        base_score += points
+    else:
+        points = base_weights["keywords"]
+        base_score += points
+    reasons.append(f"基础分: 岗位关键词命中 {len(keyword_hits)}/{len(job.keywords)}，获得 {points:.1f} 分")
 
     if profile.metadata.domain == job.domain:
-        score += weights["domain"]
-        reasons.append(f"软评分: 领域分类匹配 {profile.metadata.domain}")
+        base_score += base_weights["domain"]
+        reasons.append(f"基础分: 领域匹配，获得 {base_weights['domain']:.1f} 分")
     else:
-        reasons.append(f"软评分: 领域分类不一致，简历{profile.metadata.domain}, 岗位{job.domain}")
+        reasons.append(f"基础分: 领域不一致，获得 0 分；简历{profile.metadata.domain}, 岗位{job.domain}")
 
-    return score, reasons
+    reasons.append(f"评分汇总: 基础分 {base_score:.1f}/100 + 加分 {bonus_score:.1f} = {base_score + bonus_score:.1f}")
+    return base_score, bonus_score, reasons
 
 
 def _education_ok(candidate: str | None, minimum: str) -> bool:
@@ -122,15 +143,20 @@ def _education_ok(candidate: str | None, minimum: str) -> bool:
     return EDUCATION_ORDER.get(candidate, 0) >= EDUCATION_ORDER.get(minimum, 0)
 
 
-def _soft_weights(job: JobRequirement) -> dict[str, float]:
+def _score_weights(job: JobRequirement) -> tuple[dict[str, float], float]:
     if "education" in job.weights or "work_years" in job.weights:
-        return DEFAULT_SOFT_WEIGHTS
+        weights = DEFAULT_SOFT_WEIGHTS
+    else:
+        weights = DEFAULT_SOFT_WEIGHTS | job.weights
 
-    weights = DEFAULT_SOFT_WEIGHTS | job.weights
-    total = sum(weights.values())
-    if not total:
-        return DEFAULT_SOFT_WEIGHTS
-    return {key: value * 100 / total for key, value in weights.items()}
+    base = {key: max(0.0, float(weights.get(key, 0))) for key in ("required_skills", "keywords", "domain")}
+    base_total = sum(base.values())
+    if not base_total:
+        base = {"required_skills": 60.0, "keywords": 25.0, "domain": 15.0}
+        base_total = 100.0
+    normalized = {key: value * 100 / base_total for key, value in base.items()}
+    bonus_max = max(0.0, float(weights.get("preferred_skills", 20)))
+    return normalized, bonus_max
 
 
 def _age_on_received_date(profile: ResumeProfile) -> int | None:
