@@ -54,6 +54,7 @@ def parse_resume_text(text: str, source_file: Path, received_date: str) -> Resum
     normalized = _normalize(text)
     candidate_name = _extract_name(normalized)
     birth_date = _extract_birth_date(normalized)
+    age = extract_age(normalized)
     education_level = _extract_education(normalized)
     graduation_year = _extract_graduation_year(normalized)
     work_years = _extract_work_years(normalized)
@@ -73,6 +74,7 @@ def parse_resume_text(text: str, source_file: Path, received_date: str) -> Resum
         metadata=metadata,
         education_level=education_level,
         graduation_year=graduation_year,
+        age=age,
         work_years=work_years,
         skills=skills,
         experiences=_extract_experiences(normalized),
@@ -126,6 +128,14 @@ def _extract_name(text: str) -> str:
 def _extract_birth_date(text: str) -> str | None:
     match = re.search(r"(?:出生|生日|出生年月|Birth)[:：]?\s*(\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?)", text, re.I)
     return match.group(1).replace("年", "-").replace("月", "-").replace("日", "") if match else None
+
+
+def extract_age(text: str) -> int | None:
+    match = re.search(r"(?:年龄|Age)[:：]?\s*(\d{1,2})(?:\s*岁)?", text, re.I)
+    if not match:
+        return None
+    age = int(match.group(1))
+    return age if 16 <= age <= 80 else None
 
 
 def _extract_education(text: str) -> str | None:

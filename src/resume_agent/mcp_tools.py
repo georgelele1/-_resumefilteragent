@@ -10,6 +10,7 @@ from .storage import (
     EXPORT_DIR,
     JOBS_DIR,
     PARSED_RESUME_DIR,
+    _backfill_age,
     list_jobs,
     load_job,
     load_resumes_by_date,
@@ -110,6 +111,7 @@ def fetch_resume_metadata(received_date: str | None = None, domain: str | None =
         pattern = f"{domain}/*.json" if domain else "*/*.json"
         for path in sorted(root.glob(pattern)):
             data = read_json(path)
+            _backfill_age(data)
             metadata = data["metadata"]
             rows.append(
                 {
@@ -119,6 +121,7 @@ def fetch_resume_metadata(received_date: str | None = None, domain: str | None =
                     "received_date": metadata["received_date"],
                     "domain": metadata["domain"],
                     "education_level": data.get("education_level"),
+                    "age": data.get("age"),
                     "work_years": data.get("work_years", 0),
                     "skills": data.get("skills", []),
                     "json_path": str(path),
@@ -244,5 +247,6 @@ def _find_resume_path(resume_id: str) -> Path | None:
 
 
 def _resume_profile_from_json(data: dict[str, Any]) -> ResumeProfile:
+    _backfill_age(data)
     metadata = ResumeMetadata(**data.pop("metadata"))
     return ResumeProfile(metadata=metadata, **data)

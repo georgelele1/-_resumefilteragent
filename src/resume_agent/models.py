@@ -19,6 +19,7 @@ class ResumeProfile:
     metadata: ResumeMetadata
     education_level: str | None = None
     graduation_year: int | None = None
+    age: int | None = None
     work_years: float = 0
     skills: list[str] = field(default_factory=list)
     experiences: list[dict[str, Any]] = field(default_factory=list)

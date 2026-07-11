@@ -71,17 +71,17 @@ def evaluate_hard_constraints(profile: ResumeProfile, job: JobRequirement) -> tu
         passed = False
         reasons.append(f"硬约束失败: 工作年限需要{job.min_work_years:g}年, 当前{profile.work_years:g}年")
 
-    age = _age_on_received_date(profile)
+    age, age_source = _candidate_age(profile)
     if job.min_age is not None:
         if age is not None and age >= job.min_age:
-            reasons.append(f"硬约束通过: 年龄 {age}岁 >= {job.min_age}岁")
+            reasons.append(f"硬约束通过: 年龄 {age}岁（{age_source}）>= {job.min_age}岁")
         else:
             passed = False
             reasons.append(f"硬约束失败: 年龄需要不低于{job.min_age}岁, 当前{age if age is not None else '未知'}")
 
     if job.max_age is not None:
         if age is not None and age <= job.max_age:
-            reasons.append(f"硬约束通过: 年龄 {age}岁 <= {job.max_age}岁")
+            reasons.append(f"硬约束通过: 年龄 {age}岁（{age_source}）<= {job.max_age}岁")
         else:
             passed = False
             reasons.append(f"硬约束失败: 年龄需要不高于{job.max_age}岁, 当前{age if age is not None else '未知'}")
@@ -153,6 +153,15 @@ def _score_weights(job: JobRequirement) -> tuple[dict[str, float], float]:
     normalized = {key: value * 100 / base_total for key, value in base.items()}
     bonus_max = max(0.0, float(weights.get("preferred_skills", 20)))
     return normalized, bonus_max
+
+
+def _candidate_age(profile: ResumeProfile) -> tuple[int | None, str]:
+    age = _age_on_received_date(profile)
+    if age is not None:
+        return age, "由出生日期计算"
+    if profile.age is not None:
+        return profile.age, "由简历年龄字段识别"
+    return None, "未识别"
 
 
 def _age_on_received_date(profile: ResumeProfile) -> int | None:

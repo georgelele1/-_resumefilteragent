@@ -72,6 +72,7 @@ def load_resumes_by_date(received_date: str) -> list[tuple[ResumeProfile, Path]]
     results: list[tuple[ResumeProfile, Path]] = []
     for path in sorted(root.glob("*/*.json")):
         data = read_json(path)
+        _backfill_age(data)
         metadata = data.pop("metadata")
         from .models import ResumeMetadata
 
@@ -107,3 +108,11 @@ def save_match_export(received_date: str, job_id: str, results: list[MatchResult
         )
     csv_path.write_text("\n".join(lines), encoding="utf-8")
     return json_path, csv_path
+
+
+def _backfill_age(data: dict[str, Any]) -> None:
+    if data.get("age") is not None:
+        return
+    from .parser import extract_age
+
+    data["age"] = extract_age(data.get("raw_text", ""))

@@ -407,7 +407,12 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
         delta=f"加分 +{value(selected, 'bonus_score', 0)}",
     )
     col3.metric("学历", data.get("education_level") or "未知")
-    col4.metric("工作年限", f"{data.get('work_years', 0):g} 年")
+    age = data.get("age")
+    if age is None:
+        from src.resume_agent.parser import extract_age
+
+        age = extract_age(data.get("raw_text", ""))
+    col4.metric("年龄/年限", f"{age if age is not None else '未知'} 岁 / {data.get('work_years', 0):g} 年")
 
     st.write("**技能：**", "、".join(data.get("skills", [])) or "未识别")
     st.write("**匹配理由：**", "；".join(value(selected, "reasons", [])) or "无")
