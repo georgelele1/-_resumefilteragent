@@ -198,6 +198,7 @@ def render_match_tab() -> None:
     col1, col2 = st.columns(2)
     selected_date = col1.selectbox("简历收到日期", dates if dates else [str(date.today())])
     job_id = col2.selectbox("目标岗位", [job.job_id for job in jobs])
+    result_key = f"batch_match:{selected_date}:{job_id}"
 
     if st.button("开始筛查", type="primary"):
         job = load_job(job_id)
@@ -209,7 +210,15 @@ def render_match_tab() -> None:
         st.success(f"筛查完成，通过 {len(passed)} / {len(results)} 份简历。")
         st.caption(f"导出 JSON: {json_path}")
         st.caption(f"导出 CSV: {csv_path}")
+        st.session_state[result_key] = results
+
+    results = st.session_state.get(result_key, [])
+    if results:
         render_match_results(results)
+        render_candidate_review(
+            [result for result in results if result.passed],
+            key_prefix="current_batch",
+        )
 
 
 def render_exports_tab() -> None:
@@ -223,6 +232,7 @@ def render_exports_tab() -> None:
     data = json.loads(selected.read_text(encoding="utf-8"))
     if data:
         st.dataframe(export_rows(data), use_container_width=True, hide_index=True)
+        render_candidate_review(data, key_prefix=f"export_{selected.stem}")
     else:
         st.info("该批次没有通过初筛的候选人。")
     with st.expander("查看原始 JSON"):
@@ -251,6 +261,84 @@ def render_match_results(results) -> None:
         use_container_width=True,
         hide_index=True,
     )
+
+
+def render_candidate_review(candidates, key_prefix: str) -> None:
+    """Allow a reviewer to explicitly open one qualified resume at a time."""
+    if not candidates:
+        st.info("本批次没有可供人工查看的合格简历。")
+        return
+
+    st.markdown("### 人工调取合格简历")
+
+    def value(item, name: str, default=None):
+        return item.get(name, default) if isinstance(item, dict) else getattr(item, name, default)
+
+    selected = st.selectbox(
+        "选择候选人",
+        candidates,
+        format_func=lambda item: (
+            f"{value(item, 'candidate_name', '未知候选人')} · "
+            f"{value(item, 'score', 0)} 分 · {value(item, 'resume_id', '')}"
+        ),
+        key=f"{key_prefix}_candidate",
+    )
+    resume_path = _safe_project_file(value(selected, "resume_json_path", ""), {".json"})
+    if resume_path is None:
+        st.error("候选人 JSON 文件不存在或不在项目目录内。")
+        return
+
+    data = json.loads(resume_path.read_text(encoding="utf-8"))
+    metadata = data.get("metadata", {})
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("姓名", metadata.get("candidate_name", "未知"))
+    col2.metric("匹配分数", value(selected, "score", 0))
+    col3.metric("学历", data.get("education_level") or "未知")
+    col4.metric("工作年限", f"{data.get('work_years', 0):g} 年")
+
+    st.write("**技能：**", "、".join(data.get("skills", [])) or "未识别")
+    st.write("**匹配理由：**", "；".join(value(selected, "reasons", [])) or "无")
+    with st.expander("查看经历与结构化字段", expanded=True):
+        st.json(
+            {
+                "metadata": metadata,
+                "education_level": data.get("education_level"),
+                "graduation_year": data.get("graduation_year"),
+                "work_years": data.get("work_years"),
+                "skills": data.get("skills", []),
+                "experiences": data.get("experiences", []),
+            },
+            expanded=False,
+        )
+    with st.expander("查看原文证据块"):
+        st.json(data.get("document_structure", {}), expanded=False)
+    with st.expander("查看完整简历 JSON"):
+        st.json(data, expanded=False)
+
+    source_path = _safe_project_file(
+        metadata.get("source_file", ""),
+        {".pdf", ".docx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp"},
+    )
+    if source_path:
+        st.download_button(
+            "调取原始简历文件",
+            data=source_path.read_bytes(),
+            file_name=source_path.name,
+            key=f"{key_prefix}_download_{value(selected, 'resume_id', '')}",
+        )
+
+
+def _safe_project_file(path_value: str, suffixes: set[str]) -> Path | None:
+    if not path_value:
+        return None
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    path = path.resolve()
+    root = Path.cwd().resolve()
+    if root not in path.parents or path.suffix.lower() not in suffixes or not path.is_file():
+        return None
+    return path
 
 
 def available_resume_dates() -> list[str]:
