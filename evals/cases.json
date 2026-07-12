@@ -1,0 +1,8 @@
+[
+  {
+    "id": "sample_zhang_san",
+    "source": "samples/resume_zhang_san.txt",
+    "golden": "samples/output/parsed_resume_zhang_san.json",
+    "received_date": "2026-07-11"
+  }
+]
