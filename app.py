@@ -247,26 +247,23 @@ def render_ingest_tab() -> None:
             date_upload_dir.mkdir(parents=True, exist_ok=True)
             upload_path = date_upload_dir / uploaded_file.name
             upload_path.write_bytes(uploaded_file.getbuffer())
-            try:
-                document = extract_document(upload_path, vision_mode=ocr_mode)
-                profile = parse_resume_document(document, upload_path, str(received_date))
-                raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
-                profile.metadata.source_file = str(raw_path)
-                parsed_path = save_resume(profile)
-                rows.append(
-                    {
-                        "状态": "成功",
-                        "文件": uploaded_file.name,
-                        "简历ID": profile.metadata.resume_id,
-                        "姓名": profile.metadata.candidate_name,
-                        "领域": profile.metadata.domain,
-                        "学历": profile.education_level,
-                        "年限": profile.work_years,
-                        "JSON路径": str(parsed_path),
-                    }
-                )
-            except Exception as exc:  # Streamlit demo keeps per-file failures visible.
-                rows.append({"状态": "失败", "文件": uploaded_file.name, "错误": str(exc)})
+            document = extract_document(upload_path, vision_mode=ocr_mode)
+            profile = parse_resume_document(document, upload_path, str(received_date))
+            raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
+            profile.metadata.source_file = str(raw_path)
+            parsed_path = save_resume(profile)
+            rows.append(
+                {
+                    "状态": "成功",
+                    "文件": uploaded_file.name,
+                    "简历ID": profile.metadata.resume_id,
+                    "姓名": profile.metadata.candidate_name,
+                    "领域": profile.metadata.domain,
+                    "学历": profile.education_level,
+                    "年限": profile.work_years,
+                    "JSON路径": str(parsed_path),
+                }
+            )
 
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
@@ -322,13 +319,10 @@ def render_resume_library_tab() -> None:
         key=f"delete_confirm_{selected_resume_id}",
     )
     if st.button("删除该简历", type="secondary", disabled=not confirm, key=f"delete_{selected_resume_id}"):
-        try:
-            result = delete_resume(selected_resume_id)
-            st.success(f"已删除 {len(result['deleted'])} 个文件。")
-            st.cache_data.clear()
-            st.rerun()
-        except Exception as exc:
-            st.error(f"删除失败：{exc}")
+        result = delete_resume(selected_resume_id)
+        st.success(f"已删除 {len(result['deleted'])} 个文件。")
+        st.cache_data.clear()
+        st.rerun()
 
 
 def render_match_tab() -> None:
@@ -357,8 +351,6 @@ def render_match_tab() -> None:
         value=False,
         help="逐份读取项目和工作经历，按具体证据评估加分能力；会产生模型调用费用。",
     )
-    # Version the cache key so objects created before a MatchResult schema change
-    # are never reused after Streamlit hot reloads the application.
     result_key = f"batch_match:v4:{scope}:{selected_scope_value}:{job_id}"
 
     if st.button("开始筛查", type="primary"):
@@ -378,11 +370,7 @@ def render_match_tab() -> None:
             eligible = [result for result in results if result.passed]
             progress = st.progress(0, text="正在进行项目/经历语义加分……")
             for index, result in enumerate(eligible, start=1):
-                try:
-                    apply_semantic_bonus(result, job)
-                except Exception as exc:
-                    result.soft_score_reasons.append(f"语义加分失败: {exc}")
-                    result.reasons = result.hard_constraint_reasons + result.soft_score_reasons
+                apply_semantic_bonus(result, job)
                 progress.progress(index / max(1, len(eligible)), text=f"语义加分 {index}/{len(eligible)}")
             progress.empty()
         passed = [result for result in results if result.passed]
@@ -572,30 +560,24 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
         f"{value(selected, 'resume_id', '')}"
     )
     if st.button("分析智能体复核当前简历", key=f"{analysis_key}_button"):
-        try:
-            from src.resume_agent.langchain_agent.resume_analysis_agent import analyze_resume
+        from src.resume_agent.langchain_agent.resume_analysis_agent import analyze_resume
 
-            with st.spinner("分析智能体正在读取简历、岗位与匹配证据……"):
-                st.session_state[analysis_key] = analyze_resume(
-                    value(selected, "resume_id", ""),
-                    value(selected, "job_id", ""),
-                )
-        except Exception as exc:
-            st.session_state[analysis_key] = f"分析失败：{exc}"
+        with st.spinner("分析智能体正在读取简历、岗位与匹配证据……"):
+            st.session_state[analysis_key] = analyze_resume(
+                value(selected, "resume_id", ""),
+                value(selected, "job_id", ""),
+            )
     if analysis_key in st.session_state:
         st.markdown("#### 分析智能体意见")
         st.write(st.session_state[analysis_key])
     with st.expander("查看本地原始简历文本", expanded=True):
-        try:
-            source_payload = load_resume_source_text(value(selected, "resume_id", ""))
-            st.caption(
-                f"来源：{source_payload['source_file']} · 提取方式：{source_payload['extraction_method']}"
-            )
-            st.text(source_payload["text"])
-            for warning in source_payload.get("warnings", []):
-                st.warning(warning)
-        except Exception as exc:
-            st.error(f"原始文本读取失败：{exc}")
+        source_payload = load_resume_source_text(value(selected, "resume_id", ""))
+        st.caption(
+            f"来源：{source_payload['source_file']} · 提取方式：{source_payload['extraction_method']}"
+        )
+        st.text(source_payload["text"])
+        for warning in source_payload.get("warnings", []):
+            st.warning(warning)
 
     source_path = _safe_project_file(
         metadata.get("source_file", ""),
@@ -640,11 +622,8 @@ def refresh_candidate_score(item):
     job_id = item.get("job_id")
     if not resume_id or not job_id:
         return item
-    try:
-        current = load_current_match(resume_id, job_id)
-        return item | current
-    except Exception:
-        return item
+    current = load_current_match(resume_id, job_id)
+    return item | current
 
 
 @st.cache_data(show_spinner=False)
