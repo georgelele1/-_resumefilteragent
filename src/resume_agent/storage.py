@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import mimetypes
 import shutil
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +57,30 @@ def archive_raw_resume(source: Path, resume_id: str, received_date: str) -> Path
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target)
     return target
+
+
+def attach_source_provenance(
+    profile: ResumeProfile,
+    original_path: Path,
+    archived_path: Path,
+    extraction_method: str,
+) -> None:
+    """Bind the parsed record to the preserved source file with integrity metadata."""
+    profile.metadata.source_file = str(archived_path)
+    profile.metadata.original_filename = original_path.name
+    profile.metadata.source_sha256 = file_sha256(archived_path)
+    profile.metadata.source_size_bytes = archived_path.stat().st_size
+    profile.metadata.source_mime_type = mimetypes.guess_type(original_path.name)[0] or "application/octet-stream"
+    profile.metadata.extraction_method = extraction_method
+    profile.metadata.archived_at = datetime.now(timezone.utc).isoformat()
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def save_resume(profile: ResumeProfile) -> Path:

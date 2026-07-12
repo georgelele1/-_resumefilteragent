@@ -9,6 +9,7 @@ from .models import JobRequirement
 from .parser import parse_resume_document
 from .storage import (
     archive_raw_resume,
+    attach_source_provenance,
     load_job,
     load_resumes_by_date,
     save_job,
@@ -44,7 +45,7 @@ def ingest(file: Path, received_date: str) -> None:
     document = extract_document(file)
     profile = parse_resume_document(document, file, received_date)
     raw_path = archive_raw_resume(file, profile.metadata.resume_id, received_date)
-    profile.metadata.source_file = str(raw_path)
+    attach_source_provenance(profile, file, raw_path, document.extraction_method)
     parsed_path = save_resume(profile)
     print(f"已入库: {parsed_path}")
     print(f"简历ID: {profile.metadata.resume_id}")

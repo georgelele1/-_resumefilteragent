@@ -12,6 +12,12 @@ class ResumeMetadata:
     received_date: str
     domain: str
     source_file: str
+    original_filename: str | None = None
+    source_sha256: str | None = None
+    source_size_bytes: int | None = None
+    source_mime_type: str | None = None
+    extraction_method: str | None = None
+    archived_at: str | None = None
 
 
 @dataclass

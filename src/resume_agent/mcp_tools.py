@@ -11,6 +11,7 @@ from .storage import (
     JOBS_DIR,
     PARSED_RESUME_DIR,
     backfill_derived_fields,
+    file_sha256,
     list_jobs,
     load_job,
     load_resumes_by_date,
@@ -147,6 +148,9 @@ def get_resume_source_text(resume_id: str) -> dict[str, Any]:
     if not source_value:
         raise ValueError(f"简历缺少原始文件路径: {resume_id}")
     source_path = _safe_document_path(source_value)
+    expected_hash = record.get("metadata", {}).get("source_sha256")
+    if expected_hash and file_sha256(source_path) != expected_hash:
+        raise RuntimeError(f"原始简历完整性校验失败，文件可能已被修改: {resume_id}")
     from .extractor import extract_document
 
     document = extract_document(source_path, vision_mode="auto")
