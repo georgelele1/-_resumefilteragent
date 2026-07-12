@@ -35,6 +35,10 @@ class JobRequirement:
     min_education: str
     min_work_years: float
     required_skills: list[str]
+    description: str = ""
+    responsibilities: list[str] = field(default_factory=list)
+    skill_requirements: dict[str, list[str]] = field(default_factory=dict)
+    analysis_template: dict[str, Any] = field(default_factory=dict)
     min_age: int | None = None
     max_age: int | None = None
     preferred_skills: list[str] = field(default_factory=list)

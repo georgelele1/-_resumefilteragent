@@ -133,6 +133,27 @@ def evaluate_score_components(profile: ResumeProfile, job: JobRequirement) -> tu
     return base_score, bonus_score, reasons
 
 
+def build_job_analysis_template(job: JobRequirement) -> dict[str, object]:
+    template = job.analysis_template or {}
+    return {
+        "job_id": job.job_id,
+        "title": job.title,
+        "domain": job.domain,
+        "description": job.description,
+        "responsibilities": job.responsibilities,
+        "skill_requirements": job.skill_requirements,
+        "sections": template.get(
+            "sections",
+            ["硬约束核验", "核心技能匹配", "项目证据", "风险与缺口", "建议追问", "最终建议"],
+        ),
+        "evidence_rules": template.get(
+            "evidence_rules",
+            ["每个优势必须引用简历原文证据。", "只在技能清单出现但缺少项目场景时标记为弱证据。"],
+        ),
+        "scoring_focus": template.get("scoring_focus", []),
+    }
+
+
 def _education_ok(candidate: str | None, minimum: str) -> bool:
     if not candidate:
         return False

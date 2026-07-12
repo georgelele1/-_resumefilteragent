@@ -104,6 +104,16 @@ TOOLS: dict[str, dict[str, Any]] = {
         },
         "handler": mcp_tools.get_job_json,
     },
+    "get_job_analysis_template": {
+        "description": "按 job_id 获取岗位描述、职责、技能需求和后期复核分析模板。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"job_id": {"type": "string"}},
+            "required": ["job_id"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.get_job_analysis_template,
+    },
     "evaluate_resume_constraints": {
         "description": "先执行硬约束，再在通过后返回软评分明细，用于解释单份简历是否适配岗位。",
         "inputSchema": {

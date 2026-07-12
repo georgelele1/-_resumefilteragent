@@ -4,7 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .matcher import evaluate_hard_constraints, evaluate_score_components, match_resume
+from .matcher import build_job_analysis_template, evaluate_hard_constraints, evaluate_score_components, match_resume
 from .models import ResumeMetadata, ResumeProfile
 from .storage import (
     EXPORT_DIR,
@@ -168,6 +168,11 @@ def get_job_json(job_id: str) -> dict[str, Any]:
     if not path.exists():
         raise ValueError(f"未找到岗位: {job_id}")
     return {"job": read_json(path), "json_path": str(path)}
+
+
+def get_job_analysis_template(job_id: str) -> dict[str, Any]:
+    job = load_job(job_id)
+    return {"template": build_job_analysis_template(job)}
 
 
 def match_resume_to_job(resume_id: str, job_id: str) -> dict[str, Any]:

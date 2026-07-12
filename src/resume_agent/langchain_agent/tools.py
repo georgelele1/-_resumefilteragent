@@ -78,6 +78,12 @@ def build_resume_tools() -> list[StructuredTool]:
             args_schema=JobLookupInput,
         ),
         StructuredTool.from_function(
+            name="get_job_analysis_template",
+            description="按 job_id 获取岗位描述、职责、分层技能需求和复核分析模板。",
+            func=_get_job_analysis_template,
+            args_schema=JobLookupInput,
+        ),
+        StructuredTool.from_function(
             name="evaluate_resume_constraints",
             description="对单份简历和岗位先执行硬约束，再在通过后返回软评分明细。",
             func=_evaluate_resume_constraints,
@@ -129,6 +135,10 @@ def _fetch_jobs() -> str:
 
 def _get_job_json(job_id: str) -> str:
     return _json(mcp_tools.get_job_json(job_id))
+
+
+def _get_job_analysis_template(job_id: str) -> str:
+    return _json(mcp_tools.get_job_analysis_template(job_id))
 
 
 def _evaluate_resume_constraints(resume_id: str, job_id: str) -> str:
