@@ -1,0 +1,34 @@
+{
+  "job_id": "agent_develop",
+  "title": "智能体开发",
+  "domain": "金融开发",
+  "min_education": "硕士",
+  "min_work_years": 0.0,
+  "required_skills": [
+    "Python",
+    "SQL",
+    "Redis",
+    "React",
+    "langchain",
+    "langgraph."
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "Docker",
+    "FastAPI",
+    "落地项目"
+  ],
+  "keywords": [
+    "人工智能",
+    "LLM",
+    "CV",
+    "Agent"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "job_id": "agentdevelop",
+  "title": "金融后端开发工程师",
+  "domain": "金融开发",
+  "min_education": "硕士",
+  "min_work_years": 0.0,
+  "required_skills": [
+    "Python",
+    "SQL",
+    "Redis"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "Docker",
+    "FastAPI",
+    "风控"
+  ],
+  "keywords": [
+    "金融",
+    "支付",
+    "风控",
+    "接口",
+    "高并发"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}
