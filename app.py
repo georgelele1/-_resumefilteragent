@@ -16,6 +16,7 @@ from src.resume_agent.parser import parse_resume_document
 from src.resume_agent.storage import (
     EXPORT_DIR,
     archive_raw_resume,
+    attach_source_provenance,
     delete_resume,
     ensure_dirs,
     iter_resume_records,
@@ -243,27 +244,32 @@ def render_ingest_tab() -> None:
     if st.button("解析并入库", type="primary", disabled=not files):
         rows = []
         for uploaded_file in files or []:
-            date_upload_dir = UPLOAD_DIR / str(received_date)
-            date_upload_dir.mkdir(parents=True, exist_ok=True)
-            upload_path = date_upload_dir / uploaded_file.name
-            upload_path.write_bytes(uploaded_file.getbuffer())
-            document = extract_document(upload_path, vision_mode=ocr_mode)
-            profile = parse_resume_document(document, upload_path, str(received_date))
-            raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
-            profile.metadata.source_file = str(raw_path)
-            parsed_path = save_resume(profile)
-            rows.append(
-                {
-                    "状态": "成功",
-                    "文件": uploaded_file.name,
-                    "简历ID": profile.metadata.resume_id,
-                    "姓名": profile.metadata.candidate_name,
-                    "领域": profile.metadata.domain,
-                    "学历": profile.education_level,
-                    "年限": profile.work_years,
-                    "JSON路径": str(parsed_path),
-                }
-            )
+            try:
+                date_upload_dir = UPLOAD_DIR / str(received_date)
+                date_upload_dir.mkdir(parents=True, exist_ok=True)
+                upload_path = date_upload_dir / uploaded_file.name
+                upload_path.write_bytes(uploaded_file.getbuffer())
+                document = extract_document(upload_path, vision_mode=ocr_mode)
+                profile = parse_resume_document(document, upload_path, str(received_date))
+                raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
+                attach_source_provenance(profile, upload_path, raw_path, document.extraction_method)
+                parsed_path = save_resume(profile)
+                rows.append(
+                    {
+                        "状态": "成功",
+                        "文件": uploaded_file.name,
+                        "提取方式": document.extraction_method,
+                        "警告": "；".join(document.warnings),
+                        "简历ID": profile.metadata.resume_id,
+                        "姓名": profile.metadata.candidate_name,
+                        "领域": profile.metadata.domain,
+                        "学历": profile.education_level,
+                        "年限": profile.work_years,
+                        "JSON路径": str(parsed_path),
+                    }
+                )
+            except Exception as exc:
+                rows.append({"状态": "失败", "文件": uploaded_file.name, "提取方式": "-", "警告": str(exc)})
 
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
@@ -450,7 +456,7 @@ def build_resume_library_row(data: dict, path: Path) -> dict:
         "类别": metadata.get("domain", ""),
         "收到日期": metadata.get("received_date", ""),
         "学历": data.get("education_level") or "未知",
-        "年龄": data.get("age") if data.get("age") is not None else "未知",
+        "年龄": f"{data['age']} 岁" if data.get("age") is not None else "未知",
         "工作年限": data.get("work_years", 0),
         "技能": "、".join(data.get("skills", [])[:8]),
         "JSON路径": str(path),
