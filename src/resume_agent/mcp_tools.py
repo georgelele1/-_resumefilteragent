@@ -230,7 +230,7 @@ def match_date_to_job(received_date: str, job_id: str, export_passed: bool = Tru
     job = load_job(job_id)
     resumes = load_resumes_by_date(received_date)
     results = [match_resume(profile, str(path), job) for profile, path in resumes]
-    passed = [result for result in results if result.passed]
+    passed = [result for result in results if result.hard_constraints_passed]
     payload: dict[str, Any] = {
         "received_date": received_date,
         "job_id": job_id,

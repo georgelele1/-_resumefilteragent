@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from src.resume_agent.extractor import extract_document
-from src.resume_agent.matcher import PASS_SCORE, match_resume
+from src.resume_agent.matcher import match_resume
 from src.resume_agent.models import JobRequirement
 from src.resume_agent.parser import parse_resume_document
 from src.resume_agent.storage import (
@@ -61,7 +61,7 @@ def main() -> None:
 
     configure_model_access()
     st.title("简历筛查智能体 Demo")
-    st.caption("硬约束先筛选，软约束 70 分以上进入初筛通过清单。")
+    st.caption("硬约束先筛选，通过者按匹配分排序，并按招聘人数返回 Top N。")
 
     overview_metrics()
     tab_jobs, tab_ingest, tab_library, tab_match, tab_exports = st.tabs(
@@ -103,7 +103,7 @@ def overview_metrics() -> None:
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("岗位数", len(jobs))
     col2.metric("已入库简历", len(parsed_files))
-    col3.metric("通过线", f"{PASS_SCORE:.0f}分")
+    col3.metric("筛选方式", "Top N")
     col4.metric("导出批次", len(export_files))
 
 
@@ -348,7 +348,7 @@ def render_match_tab() -> None:
         selected_scope_value = col2.selectbox("简历收到日期", dates if dates else [str(date.today())])
     job_id = col3.selectbox("目标岗位", [job.job_id for job in jobs])
     pool_col1, pool_col2 = st.columns(2)
-    top_k = int(pool_col1.number_input("预选人数 Top K", min_value=1, value=100, step=1))
+    top_k = int(pool_col1.number_input("招聘人数 Top N", min_value=1, value=2, step=1))
     reserve_percent = int(
         pool_col2.slider("储备名单比例（占 Top K）", min_value=0, max_value=50, value=10, step=1)
     )
@@ -357,7 +357,7 @@ def render_match_tab() -> None:
         value=False,
         help="逐份读取项目和工作经历，按具体证据评估加分能力；会产生模型调用费用。",
     )
-    result_key = f"batch_match:v4:{scope}:{selected_scope_value}:{job_id}"
+    result_key = f"batch_match:v5:{scope}:{selected_scope_value}:{job_id}"
 
     if st.button("开始筛查", type="primary"):
         job = load_job(job_id)
@@ -373,16 +373,17 @@ def render_match_tab() -> None:
         if semantic_bonus:
             from src.resume_agent.semantic_scorer import apply_semantic_bonus
 
-            eligible = [result for result in results if result.passed]
+            eligible = [result for result in results if result.hard_constraints_passed]
             progress = st.progress(0, text="正在进行项目/经历语义加分……")
             for index, result in enumerate(eligible, start=1):
                 apply_semantic_bonus(result, job)
                 progress.progress(index / max(1, len(eligible)), text=f"语义加分 {index}/{len(eligible)}")
             progress.empty()
-        passed = [result for result in results if result.passed]
-        json_path, csv_path = save_match_export(export_label, job_id, passed)
+        primary, reserve = split_primary_and_reserve_candidates(results, top_k, reserve_percent)
+        json_path, csv_path = save_match_export(export_label, job_id, primary)
 
-        st.success(f"筛查完成，通过 {len(passed)} / {len(results)} 份简历。")
+        eligible_count = sum(1 for result in results if result.hard_constraints_passed)
+        st.success(f"筛查完成：硬约束通过 {eligible_count} / {len(results)} 人，返回得分最高的 {len(primary)} 人。")
         st.caption(f"导出 JSON: {json_path}")
         st.caption(f"导出 CSV: {csv_path}")
         st.session_state[result_key] = results
@@ -436,7 +437,9 @@ def render_match_results(results) -> None:
                     "加分": get_match_field(result, "bonus_score", 0),
                     "总分": get_match_field(result, "score", 0),
                     "硬约束": "通过" if get_match_field(result, "hard_constraints_passed", False) else "失败",
-                    "初筛": "通过" if get_match_field(result, "passed", False) else "淘汰",
+                    "候选资格": (
+                        "符合" if get_match_field(result, "hard_constraints_passed", False) else "淘汰"
+                    ),
                     "原因": "；".join(get_match_field(result, "reasons", [])),
                 }
                 for result in results
@@ -479,7 +482,7 @@ def format_resume_library_label(records: list[tuple[dict, Path]], resume_id: str
 def split_primary_and_reserve_candidates(results, top_k: int, reserve_percent: int):
     """按总分切分预选名单和储备名单。"""
     eligible = sorted(
-        (result for result in results if get_match_field(result, "passed", False)),
+        (result for result in results if get_match_field(result, "hard_constraints_passed", False)),
         key=lambda result: (
             -get_match_field(result, "score", 0),
             get_match_field(result, "resume_id", ""),

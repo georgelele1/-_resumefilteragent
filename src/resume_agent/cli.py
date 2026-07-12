@@ -56,7 +56,7 @@ def match(received_date: str, job_id: str) -> None:
     job = load_job(job_id)
     resumes = load_resumes_by_date(received_date)
     results = [match_resume(profile, str(path), job) for profile, path in resumes]
-    passed = [result for result in results if result.passed]
+    passed = [result for result in results if result.hard_constraints_passed]
     json_path, csv_path = save_match_export(received_date, job_id, passed)
     print(f"匹配简历数: {len(results)}")
     print(f"通过简历数: {len(passed)}")

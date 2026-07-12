@@ -6,7 +6,6 @@ from .models import JobRequirement, MatchResult, ResumeProfile
 from .parser import EDUCATION_ORDER
 
 
-PASS_SCORE = 70.0
 DEFAULT_SOFT_WEIGHTS = {
     "required_skills": 60,
     "preferred_skills": 20,
@@ -46,7 +45,7 @@ def match_resume(profile: ResumeProfile, resume_path: str, job: JobRequirement) 
         base_score=round(base_score, 1),
         bonus_score=round(bonus_score, 1),
         semantic_bonus_evaluated=False,
-        passed=base_score >= PASS_SCORE,
+        passed=True,
         hard_constraints_passed=True,
         hard_constraint_reasons=hard_reasons,
         soft_score_reasons=soft_reasons,
