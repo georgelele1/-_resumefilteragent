@@ -170,6 +170,18 @@ def get_job_json(job_id: str) -> dict[str, Any]:
     return {"job": read_json(path), "json_path": str(path)}
 
 
+def update_job(job: dict[str, Any]) -> dict[str, Any]:
+    from .models import JobRequirement
+    from .storage import save_job
+
+    payload = dict(job)
+    if not payload.get("job_id"):
+        raise ValueError("岗位 JSON 必须包含 job_id。")
+    saved = JobRequirement(**payload)
+    path = save_job(saved)
+    return {"job": asdict(saved), "json_path": str(path)}
+
+
 def get_job_analysis_template(job_id: str) -> dict[str, Any]:
     job = load_job(job_id)
     return {"template": build_job_analysis_template(job)}

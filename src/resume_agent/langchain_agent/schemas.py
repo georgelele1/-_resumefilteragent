@@ -16,6 +16,10 @@ class JobLookupInput(BaseModel):
     job_id: str = Field(description="岗位唯一 ID")
 
 
+class JobUpdateInput(BaseModel):
+    job: dict = Field(description="完整岗位 JSON，必须包含 job_id、title、domain、min_education、min_work_years、required_skills")
+
+
 class ResumeJobMatchInput(BaseModel):
     resume_id: str = Field(description="简历唯一 ID")
     job_id: str = Field(description="岗位唯一 ID")

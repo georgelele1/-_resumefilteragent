@@ -114,6 +114,21 @@ TOOLS: dict[str, dict[str, Any]] = {
         },
         "handler": mcp_tools.get_job_analysis_template,
     },
+    "update_job": {
+        "description": "新增或更新岗位 JSON，支持岗位描述、职责、技能需求和分析模板字段。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job": {
+                    "type": "object",
+                    "description": "完整岗位 JSON，必须包含 job_id、title、domain、min_education、min_work_years、required_skills。",
+                }
+            },
+            "required": ["job"],
+            "additionalProperties": False,
+        },
+        "handler": mcp_tools.update_job,
+    },
     "evaluate_resume_constraints": {
         "description": "先执行硬约束，再在通过后返回软评分明细，用于解释单份简历是否适配岗位。",
         "inputSchema": {

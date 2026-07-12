@@ -110,23 +110,63 @@ def render_job_tab() -> None:
     left, right = st.columns([0.95, 1.05], gap="large")
 
     with left:
-        st.subheader("新增或更新岗位")
+        st.subheader("新增或编辑岗位")
+        jobs = list_jobs()
+        edit_options = ["新建岗位"] + [job.job_id for job in jobs]
+        edit_target = st.selectbox("编辑模式", edit_options, key="job_edit_target")
+        editing_job = load_job(edit_target) if edit_target != "新建岗位" else None
+        default_domain = editing_job.domain if editing_job else "金融开发"
+        default_min_education = editing_job.min_education if editing_job else "本科"
         with st.form("job_form"):
-            job_id = st.text_input("岗位 ID", value="fintech_backend_engineer")
-            title = st.text_input("岗位名称", value="金融后端开发工程师")
-            domain = st.selectbox("岗位领域", DOMAINS, index=0)
-            min_education = st.selectbox("最低学历", EDUCATION_LEVELS, index=2)
-            min_work_years = st.number_input("最低工作年限", min_value=0.0, value=3.0, step=0.5)
-            use_min_age = st.checkbox("设置最低年龄")
-            min_age = st.number_input("最低年龄", min_value=16, max_value=80, value=22) if use_min_age else None
-            use_max_age = st.checkbox("设置最高年龄", value=True)
-            max_age = st.number_input("最高年龄", min_value=16, max_value=80, value=35) if use_max_age else None
-            required_skills = st.text_input("必备能力/技能，逗号分隔", value="Python,SQL,Redis")
-            preferred_skills = st.text_input("加分能力/技能，逗号分隔", value="Docker,FastAPI,风控")
-            keywords = st.text_input("岗位关键词，逗号分隔", value="金融,支付,风控,接口,高并发")
+            job_id = st.text_input("岗位 ID", value=editing_job.job_id if editing_job else "fintech_backend_engineer")
+            title = st.text_input("岗位名称", value=editing_job.title if editing_job else "金融后端开发工程师")
+            domain = st.selectbox("岗位领域", DOMAINS, index=DOMAINS.index(default_domain) if default_domain in DOMAINS else 0)
+            min_education = st.selectbox(
+                "最低学历",
+                EDUCATION_LEVELS,
+                index=EDUCATION_LEVELS.index(default_min_education) if default_min_education in EDUCATION_LEVELS else 2,
+            )
+            min_work_years = st.number_input(
+                "最低工作年限",
+                min_value=0.0,
+                value=float(editing_job.min_work_years) if editing_job else 3.0,
+                step=0.5,
+            )
+            use_min_age = st.checkbox("设置最低年龄", value=editing_job.min_age is not None if editing_job else False)
+            min_age = st.number_input(
+                "最低年龄",
+                min_value=16,
+                max_value=80,
+                value=int(editing_job.min_age or 22) if editing_job else 22,
+            ) if use_min_age else None
+            use_max_age = st.checkbox("设置最高年龄", value=editing_job.max_age is not None if editing_job else True)
+            max_age = st.number_input(
+                "最高年龄",
+                min_value=16,
+                max_value=80,
+                value=int(editing_job.max_age or 35) if editing_job else 35,
+            ) if use_max_age else None
+            required_skills = st.text_input(
+                "必备能力/技能，逗号分隔",
+                value=",".join(editing_job.required_skills) if editing_job else "Python,SQL,Redis",
+            )
+            preferred_skills = st.text_input(
+                "加分能力/技能，逗号分隔",
+                value=",".join(editing_job.preferred_skills) if editing_job else "Docker,FastAPI,风控",
+            )
+            keywords = st.text_input(
+                "岗位关键词，逗号分隔",
+                value=",".join(editing_job.keywords) if editing_job else "金融,支付,风控,接口,高并发",
+            )
+            description = st.text_area("岗位描述", value=editing_job.description if editing_job else "")
+            responsibilities = st.text_area(
+                "岗位职责，每行一条",
+                value="\n".join(editing_job.responsibilities) if editing_job else "",
+            )
             submitted = st.form_submit_button("保存岗位")
 
         if submitted:
+            existing_weights = editing_job.weights if editing_job else {}
             job = JobRequirement(
                 job_id=job_id.strip(),
                 title=title.strip(),
@@ -138,7 +178,11 @@ def render_job_tab() -> None:
                 required_skills=split_items(required_skills),
                 preferred_skills=split_items(preferred_skills),
                 keywords=split_items(keywords),
-                weights={
+                description=description.strip(),
+                responsibilities=split_lines(responsibilities),
+                skill_requirements=editing_job.skill_requirements if editing_job else {},
+                analysis_template=editing_job.analysis_template if editing_job else {},
+                weights=existing_weights or {
                     "required_skills": 50,
                     "preferred_skills": 20,
                     "keywords": 20,
@@ -626,6 +670,10 @@ def available_resume_dates() -> list[str]:
 
 def split_items(value: str) -> list[str]:
     return [item.strip() for item in value.replace("，", ",").split(",") if item.strip()]
+
+
+def split_lines(value: str) -> list[str]:
+    return [line.strip() for line in value.splitlines() if line.strip()]
 
 
 def age_range_label(job: JobRequirement) -> str:

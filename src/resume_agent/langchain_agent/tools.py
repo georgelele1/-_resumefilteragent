@@ -11,6 +11,7 @@ from src.resume_agent import mcp_tools
 from .schemas import (
     DateJobMatchInput,
     JobLookupInput,
+    JobUpdateInput,
     ResumeJobMatchInput,
     ResumeLookupInput,
     ResumeMetadataQuery,
@@ -84,6 +85,12 @@ def build_resume_tools() -> list[StructuredTool]:
             args_schema=JobLookupInput,
         ),
         StructuredTool.from_function(
+            name="update_job",
+            description="新增或更新岗位 JSON。适合根据用户要求调整已有职位的技能、职责和分析模板。",
+            func=_update_job,
+            args_schema=JobUpdateInput,
+        ),
+        StructuredTool.from_function(
             name="evaluate_resume_constraints",
             description="对单份简历和岗位先执行硬约束，再在通过后返回软评分明细。",
             func=_evaluate_resume_constraints,
@@ -139,6 +146,10 @@ def _get_job_json(job_id: str) -> str:
 
 def _get_job_analysis_template(job_id: str) -> str:
     return _json(mcp_tools.get_job_analysis_template(job_id))
+
+
+def _update_job(job: dict) -> str:
+    return _json(mcp_tools.update_job(job))
 
 
 def _evaluate_resume_constraints(resume_id: str, job_id: str) -> str:
