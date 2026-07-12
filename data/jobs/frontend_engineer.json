@@ -1,0 +1,32 @@
+{
+  "job_id": "frontend_engineer",
+  "title": "前端开发工程师",
+  "domain": "前端开发",
+  "min_education": "本科",
+  "min_work_years": 1.0,
+  "required_skills": [
+    "React",
+    "TypeScript",
+    "JavaScript"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "Vue",
+    "小程序",
+    "可视化"
+  ],
+  "keywords": [
+    "组件",
+    "前端",
+    "页面",
+    "交互",
+    "工程化"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}

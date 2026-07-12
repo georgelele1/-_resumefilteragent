@@ -1,0 +1,32 @@
+{
+  "job_id": "ml_algorithm_engineer",
+  "title": "机器学习算法工程师",
+  "domain": "算法工程",
+  "min_education": "硕士",
+  "min_work_years": 0.0,
+  "required_skills": [
+    "Python",
+    "机器学习",
+    "深度学习"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "NLP",
+    "LLM",
+    "OCR"
+  ],
+  "keywords": [
+    "模型训练",
+    "数据集",
+    "评估",
+    "推理",
+    "特征"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}

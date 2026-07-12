@@ -1,0 +1,32 @@
+{
+  "job_id": "data_analyst",
+  "title": "数据分析师",
+  "domain": "数据分析",
+  "min_education": "本科",
+  "min_work_years": 1.0,
+  "required_skills": [
+    "SQL",
+    "Python",
+    "BI"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "Tableau",
+    "PowerBI",
+    "指标体系"
+  ],
+  "keywords": [
+    "数据分析",
+    "报表",
+    "指标",
+    "用户画像",
+    "经营分析"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}

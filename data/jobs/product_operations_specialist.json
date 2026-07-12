@@ -1,0 +1,32 @@
+{
+  "job_id": "product_operations_specialist",
+  "title": "产品运营专员",
+  "domain": "未分类",
+  "min_education": "本科",
+  "min_work_years": 1.0,
+  "required_skills": [
+    "SQL",
+    "数据分析",
+    "项目管理"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "用户增长",
+    "活动运营",
+    "A/B测试"
+  ],
+  "keywords": [
+    "用户",
+    "增长",
+    "转化",
+    "活动",
+    "复盘"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}

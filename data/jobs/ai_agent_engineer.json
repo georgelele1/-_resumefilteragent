@@ -1,0 +1,32 @@
+{
+  "job_id": "ai_agent_engineer",
+  "title": "AI Agent 应用工程师",
+  "domain": "算法工程",
+  "min_education": "本科",
+  "min_work_years": 1.0,
+  "required_skills": [
+    "Python",
+    "LLM",
+    "SQL"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "LangChain",
+    "RAG",
+    "多 Agent"
+  ],
+  "keywords": [
+    "Agent",
+    "Prompt",
+    "工具调用",
+    "结构化输出",
+    "工作流"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "job_id": "backend_platform_engineer",
+  "title": "后端平台开发工程师",
+  "domain": "后端开发",
+  "min_education": "本科",
+  "min_work_years": 2.0,
+  "required_skills": [
+    "Java",
+    "SQL",
+    "Redis"
+  ],
+  "min_age": null,
+  "max_age": 35,
+  "preferred_skills": [
+    "Docker",
+    "Kubernetes",
+    "微服务"
+  ],
+  "keywords": [
+    "接口",
+    "高并发",
+    "权限",
+    "服务治理",
+    "数据库"
+  ],
+  "weights": {
+    "required_skills": 50,
+    "preferred_skills": 20,
+    "keywords": 20,
+    "domain": 10
+  }
+}
