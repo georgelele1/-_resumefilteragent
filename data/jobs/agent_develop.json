@@ -1,7 +1,7 @@
 {
   "job_id": "agent_develop",
   "title": "智能体开发",
-  "domain": "金融开发",
+  "domain": "后端开发",
   "min_education": "硕士",
   "min_work_years": 0.0,
   "required_skills": [
@@ -12,8 +12,12 @@
     "langchain",
     "langgraph."
   ],
+  "description": "负责智能体开发",
+  "responsibilities": [],
+  "skill_requirements": {},
+  "analysis_template": {},
   "min_age": null,
-  "max_age": 35,
+  "max_age": 50,
   "preferred_skills": [
     "Docker",
     "FastAPI",
