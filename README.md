@@ -15,7 +15,6 @@
 7. 导出结果：通过候选人可导出 JSON 和 CSV。
 8. Demo 前端：提供 Streamlit 页面用于岗位维护、简历入库、批量筛查和结果查看。
 9. Agent 编排：提供 MCP server 和 LangChain 结构，方便后续接入智能体平台。
-10. 原件追溯：上传的 PDF/DOCX/图片等原始文件与解析 JSON 同时保存，并通过 `resume_id`、归档路径和 SHA-256 哈希建立关联。
 
 ## 技术选型
 
@@ -105,17 +104,6 @@ streamlit run app.py
 - 批量筛查：选择收到日期和岗位，执行“硬约束 + 软评分”的两步筛查。
 - 导出结果：查看通过初筛的 JSON/CSV 批次。
 
-### OCR 使用方式
-
-扫描 PDF 和 PNG/JPG/WebP 图片使用 OpenAI 视觉 OCR。先设置 `OPENAI_API_KEY`，然后在“简历入库”页面选择 OCR 模式：
-
-- `智能体自动选择`：先探测文档，再由文档路由 Agent 选择本地提取或视觉 OCR。
-- `规则自动选择`：文本型 PDF 使用本地解析，文本过少或乱码比例较高时自动调用视觉 OCR；推荐日常使用。
-- `始终使用视觉模型`：PDF 和图片始终执行视觉 OCR，适合扫描件或复杂多栏简历。
-- `关闭`：只运行本地提取；图片简历无法入库。
-
-OCR 模型由 `OCR_MODEL` 配置，默认每份 PDF 最多处理 20 页、单张图片最多 2000 万像素，可通过 `OCR_MAX_PAGES` 和 `OCR_MAX_IMAGE_PIXELS` 调整。入库结果会显示实际提取方式和降级警告；单个文件失败不会中断同批其他文件。
-
 ## 示例解析结果
 
 示例简历：`samples/resume_zhang_san.txt`
@@ -123,24 +111,6 @@ OCR 模型由 `OCR_MODEL` 配置，默认每份 PDF 最多处理 20 页、单张
 解析 JSON：`samples/output/parsed_resume_zhang_san.json`（运行时数据库位于 `data/resumes/parsed/`，该目录不随仓库提交）
 
 匹配导出示例：`samples/output/matches_2026-07-11_fintech_backend_engineer.json` / `.csv`
-
-每次入库都会保留原始文件，而不只保存 JSON。原件归档到 `data/resumes/raw/YYYY-MM-DD/resume_id.ext`，解析 JSON 的 `metadata` 同时记录 `original_filename`、`source_file`、`source_sha256`、`source_size_bytes`、`source_mime_type`、`extraction_method` 和 `archived_at`。读取原件时会重新核验 SHA-256；哈希不一致则拒绝继续使用，从而保证解析结果能够追溯到确定的原始版本。
-
-## 验证 Harness
-
-项目提供不依赖 pytest 的回归验证 harness。默认使用 Golden JSON 离线核验字段，不调用模型：
-
-```powershell
-python evals\run_harness.py
-```
-
-需要验证 OCR 时必须显式启用，并设置单案例和整批 token 预算：
-
-```powershell
-python evals\run_harness.py --mode auto --max-case-tokens 1200 --max-total-tokens 3000
-```
-
-Harness 会核验姓名、出生日期、领域、学历、毕业年份、工作年限和技能，生成 `evals/reports/latest.json` 报告。超过预算的案例会跳过或终止；视觉 OCR 另受 `OCR_MAX_OUTPUT_TOKENS` 单页输出限制。详细说明见 [evals/README.md](evals/README.md)。
 
 核心字段示例：
 
@@ -222,7 +192,7 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 
 本项目把简历处理拆成几层：
 
-- 提取层：从 TXT/PDF/DOCX 中提取文本，并对扫描 PDF 和图片执行视觉 OCR。
+- 提取层：从 TXT/PDF/DOCX 中提取文本，后续可接 OCR。
 - 解析层：从文本中抽取姓名、出生日期、学历、毕业年份、技能、经历和领域分类。
 - 存储层：用 JSON 文件模拟岗位数据库和简历数据库，按日期和领域分类。
 - 匹配层：用硬约束和软评分实现可解释筛查。
@@ -230,8 +200,8 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 
 ## 已知局限
 
-- 当前字段抽取主要基于规则；复杂版式和中英文混排简历虽然可使用视觉 OCR，但识别结果仍受图片清晰度和模型能力影响。
-- PDF/DOCX 本地解析依赖 `pdfplumber`、`python-docx` 或 Pandoc；扫描 PDF 和图片 OCR 需要设置 `OPENAI_API_KEY`。
+- 当前字段抽取主要基于规则，复杂版式、图片扫描件和中英文混排简历需要 OCR 和 LLM 增强。
+- PDF/DOCX 解析依赖 `pypdf`、`python-docx`，扫描 PDF 需要额外 OCR。
 - 技能词典和领域分类词典仍是示例级，需要根据公司岗位体系扩充。
 - 当前使用 JSON 文件数据库，缺少事务、唯一约束和并发控制，只适合单机 demo；多人使用时可能发生覆盖或数据不一致。
 - 当前没有登录鉴权、角色权限、数据范围隔离和操作审计，不应直接部署到公网或存放正式候选人数据。
@@ -274,7 +244,7 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 
 ### 4. 解析、匹配与业务能力
 
-- 增加 PaddleOCR、Azure OCR 等可插拔 OCR 后端，支持私有化或离线识别；当前已实现 OpenAI 视觉 OCR。
+- 接入 OCR：PaddleOCR、Azure OCR 或其他云 OCR。
 - 接入 LLM：使用“文本 + OCR 结果 -> 严格 JSON schema”的方式提升复杂简历解析效果。
 - 增加置信度：对姓名、学历、年限、技能等字段输出抽取置信度和证据片段。
 - 增加去重：按手机号、邮箱、姓名和简历 hash 识别重复投递。
@@ -295,4 +265,4 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 - LangChain 官方文档
 - MCP 协议公开说明
 
-本项目代码由 AI 工具辅助生成和迭代，核心设计取向是先保证可运行、可解释、可演示，再逐步增强 OCR 和大模型能力。
+
