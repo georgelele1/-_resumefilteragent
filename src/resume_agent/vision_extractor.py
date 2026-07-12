@@ -41,6 +41,12 @@ class VisionResumeExtractor:
             raise RuntimeError("视觉 OCR 需要安装 openai>=2.0。") from exc
         self.client = OpenAI(api_key=api_key)
         self.model = model or os.getenv("OCR_MODEL", "gpt-5.4-mini")
+        self.max_pdf_pages = int(os.getenv("OCR_MAX_PAGES", "20"))
+        self.max_image_pixels = int(os.getenv("OCR_MAX_IMAGE_PIXELS", "20000000"))
+        self.max_output_tokens = int(os.getenv("OCR_MAX_OUTPUT_TOKENS", "2000"))
+        if self.max_pdf_pages < 1 or self.max_image_pixels < 1 or self.max_output_tokens < 1:
+            raise ValueError("OCR 页数、像素数和输出 token 限制必须是正整数。")
+        self.token_usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 
     def extract_pdf(self, path: Path) -> ExtractedDocument:
         try:
@@ -49,6 +55,8 @@ class VisionResumeExtractor:
             raise RuntimeError("PDF 视觉 OCR 需要安装 pdfplumber。") from exc
         blocks: list[DocumentBlock] = []
         with pdfplumber.open(path) as pdf:
+            if len(pdf.pages) > self.max_pdf_pages:
+                raise ValueError(f"PDF 共 {len(pdf.pages)} 页，超过 OCR_MAX_PAGES={self.max_pdf_pages} 的限制。")
             for page_number, page in enumerate(pdf.pages, start=1):
                 image = page.to_image(resolution=180, antialias=True).original
                 page_result = self._extract_image(image)
@@ -62,6 +70,11 @@ class VisionResumeExtractor:
         except ImportError as exc:
             raise RuntimeError("图片视觉 OCR 需要安装 Pillow。") from exc
         with Image.open(path) as image:
+            if image.width * image.height > self.max_image_pixels:
+                raise ValueError(
+                    f"图片像素数 {image.width * image.height} 超过 "
+                    f"OCR_MAX_IMAGE_PIXELS={self.max_image_pixels} 的限制。"
+                )
             result = self._extract_image(image.convert("RGB"))
         blocks = [
             DocumentBlock(i, item.type, item.text.strip(), level=item.level, page=1)
@@ -75,6 +88,7 @@ class VisionResumeExtractor:
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         response = self.client.responses.parse(
             model=self.model,
+            max_output_tokens=self.max_output_tokens,
             input=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
@@ -89,6 +103,10 @@ class VisionResumeExtractor:
         )
         if response.output_parsed is None:
             raise RuntimeError("视觉模型未返回可解析的结构化结果。")
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            for name in ("input_tokens", "output_tokens", "total_tokens"):
+                self.token_usage[name] += int(getattr(usage, name, 0) or 0)
         return response.output_parsed
 
     def _document(self, blocks: list[DocumentBlock]) -> ExtractedDocument:
@@ -97,4 +115,5 @@ class VisionResumeExtractor:
             text="\n".join(block.text for block in blocks),
             blocks=blocks,
             extraction_method=f"openai_vision:{self.model}",
+            token_usage=dict(self.token_usage),
         )

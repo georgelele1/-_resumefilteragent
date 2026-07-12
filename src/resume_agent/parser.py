@@ -88,6 +88,7 @@ def parse_resume_document(document: ExtractedDocument, source_file: Path, receiv
     profile.document_structure = {
         "extraction_method": document.extraction_method,
         "warnings": document.warnings,
+        "token_usage": document.token_usage,
         "blocks": [
             {
                 "id": block.id,

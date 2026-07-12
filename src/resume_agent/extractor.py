@@ -26,6 +26,7 @@ class ExtractedDocument:
     blocks: list[DocumentBlock] = field(default_factory=list)
     extraction_method: str = "plain_text"
     warnings: list[str] = field(default_factory=list)
+    token_usage: dict[str, int] = field(default_factory=dict)
 
 
 def extract_document(path: Path, vision_mode: str | None = None) -> ExtractedDocument:
