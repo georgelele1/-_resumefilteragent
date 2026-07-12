@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 import os
@@ -175,11 +175,11 @@ def render_job_tab() -> None:
                 min_work_years=float(min_work_years),
                 min_age=int(min_age) if min_age is not None else None,
                 max_age=int(max_age) if max_age is not None else None,
-                required_skills=split_items(required_skills),
-                preferred_skills=split_items(preferred_skills),
-                keywords=split_items(keywords),
+                required_skills=parse_comma_separated_items(required_skills),
+                preferred_skills=parse_comma_separated_items(preferred_skills),
+                keywords=parse_comma_separated_items(keywords),
                 description=description.strip(),
-                responsibilities=split_lines(responsibilities),
+                responsibilities=parse_nonempty_lines(responsibilities),
                 skill_requirements=editing_job.skill_requirements if editing_job else {},
                 analysis_template=editing_job.analysis_template if editing_job else {},
                 weights=existing_weights or {
@@ -207,7 +207,7 @@ def render_job_tab() -> None:
                         "领域": job.domain,
                         "最低学历": job.min_education,
                         "最低年限": job.min_work_years,
-                        "年龄": age_range_label(job),
+                        "年龄": format_age_requirement(job),
                         "必备技能": "、".join(job.required_skills),
                     }
                     for job in jobs
@@ -276,7 +276,7 @@ def render_resume_library_tab() -> None:
         return
 
     domains = ["全部"] + list_resume_domains()
-    dates = ["全部"] + available_resume_dates()
+    dates = ["全部"] + list_available_resume_dates()
     col1, col2 = st.columns(2)
     selected_domain = col1.selectbox("简历类别", domains)
     selected_date = col2.selectbox("收到日期", dates)
@@ -295,7 +295,7 @@ def render_resume_library_tab() -> None:
         return
 
     st.dataframe(
-        pd.DataFrame([resume_library_row(data, path) for data, path in filtered]),
+        pd.DataFrame([build_resume_library_row(data, path) for data, path in filtered]),
         width="stretch",
         hide_index=True,
     )
@@ -304,7 +304,7 @@ def render_resume_library_tab() -> None:
     selected_resume_id = st.selectbox(
         "选择要查看或删除的简历",
         options,
-        format_func=lambda resume_id: library_resume_label(filtered, resume_id),
+        format_func=lambda resume_id: format_resume_library_label(filtered, resume_id),
     )
     selected_data, selected_path = next(
         (item for item in filtered if item[0].get("metadata", {}).get("resume_id") == selected_resume_id),
@@ -332,7 +332,7 @@ def render_match_tab() -> None:
         st.warning("请先在岗位库中创建岗位。")
         return
 
-    dates = available_resume_dates()
+    dates = list_available_resume_dates()
     domains = list_resume_domains()
     col1, col2, col3 = st.columns(3)
     scope = col1.radio("筛查范围", ["按类别", "按日期"], horizontal=True)
@@ -384,7 +384,7 @@ def render_match_tab() -> None:
     results = st.session_state.get(result_key, [])
     if results:
         render_match_results(results)
-        primary, reserve = build_candidate_pools(results, top_k, reserve_percent)
+        primary, reserve = split_primary_and_reserve_candidates(results, top_k, reserve_percent)
         st.caption(
             f"合格候选人按分数排序：预选 {len(primary)} 人；"
             f"储备 {len(reserve)} 人（目标 {reserve_percent}%）。"
@@ -405,7 +405,7 @@ def render_exports_tab() -> None:
     selected = st.selectbox("选择导出批次", files, format_func=lambda path: path.name)
     data = json.loads(selected.read_text(encoding="utf-8"))
     if data:
-        st.dataframe(export_rows(data), width="stretch", hide_index=True)
+        st.dataframe(build_export_table_rows(data), width="stretch", hide_index=True)
         render_candidate_review(data, key_prefix=f"export_{selected.stem}", title="人工调取合格简历")
     else:
         st.info("该批次没有通过初筛的候选人。")
@@ -422,16 +422,16 @@ def render_match_results(results) -> None:
         pd.DataFrame(
             [
                 {
-                    "姓名": _match_value(result, "candidate_name", "未知"),
-                    "简历ID": _match_value(result, "resume_id", ""),
-                    "基础分（100分制）": _match_value(
-                        result, "base_score", _match_value(result, "score", 0)
+                    "姓名": get_match_field(result, "candidate_name", "未知"),
+                    "简历ID": get_match_field(result, "resume_id", ""),
+                    "基础分（100分制）": get_match_field(
+                        result, "base_score", get_match_field(result, "score", 0)
                     ),
-                    "加分": _match_value(result, "bonus_score", 0),
-                    "总分": _match_value(result, "score", 0),
-                    "硬约束": "通过" if _match_value(result, "hard_constraints_passed", False) else "失败",
-                    "初筛": "通过" if _match_value(result, "passed", False) else "淘汰",
-                    "原因": "；".join(_match_value(result, "reasons", [])),
+                    "加分": get_match_field(result, "bonus_score", 0),
+                    "总分": get_match_field(result, "score", 0),
+                    "硬约束": "通过" if get_match_field(result, "hard_constraints_passed", False) else "失败",
+                    "初筛": "通过" if get_match_field(result, "passed", False) else "淘汰",
+                    "原因": "；".join(get_match_field(result, "reasons", [])),
                 }
                 for result in results
             ]
@@ -441,7 +441,8 @@ def render_match_results(results) -> None:
     )
 
 
-def resume_library_row(data: dict, path: Path) -> dict:
+def build_resume_library_row(data: dict, path: Path) -> dict:
+    """把单份简历 JSON 转成简历库表格的一行。"""
     metadata = data.get("metadata", {})
     return {
         "姓名": metadata.get("candidate_name", "未知"),
@@ -456,7 +457,8 @@ def resume_library_row(data: dict, path: Path) -> dict:
     }
 
 
-def library_resume_label(records: list[tuple[dict, Path]], resume_id: str) -> str:
+def format_resume_library_label(records: list[tuple[dict, Path]], resume_id: str) -> str:
+    """生成简历下拉框中用于人工识别候选人的展示标签。"""
     for data, _ in records:
         metadata = data.get("metadata", {})
         if metadata.get("resume_id") == resume_id:
@@ -468,12 +470,13 @@ def library_resume_label(records: list[tuple[dict, Path]], resume_id: str) -> st
     return resume_id
 
 
-def build_candidate_pools(results, top_k: int, reserve_percent: int):
+def split_primary_and_reserve_candidates(results, top_k: int, reserve_percent: int):
+    """按总分切分预选名单和储备名单。"""
     eligible = sorted(
-        (result for result in results if _match_value(result, "passed", False)),
+        (result for result in results if get_match_field(result, "passed", False)),
         key=lambda result: (
-            -_match_value(result, "score", 0),
-            _match_value(result, "resume_id", ""),
+            -get_match_field(result, "score", 0),
+            get_match_field(result, "resume_id", ""),
         ),
     )
     reserve_size = (top_k * reserve_percent + 99) // 100
@@ -490,12 +493,12 @@ def render_candidate_pool(candidates, title: str) -> None:
             [
                 {
                     "排名": index,
-                    "姓名": _match_value(item, "candidate_name", "未知"),
-                    "简历ID": _match_value(item, "resume_id", ""),
-                    "基础分": _match_value(item, "base_score", _match_value(item, "score", 0)),
-                    "加分": _match_value(item, "bonus_score", 0),
-                    "总分": _match_value(item, "score", 0),
-                    "岗位": _match_value(item, "job_title", ""),
+                    "姓名": get_match_field(item, "candidate_name", "未知"),
+                    "简历ID": get_match_field(item, "resume_id", ""),
+                    "基础分": get_match_field(item, "base_score", get_match_field(item, "score", 0)),
+                    "加分": get_match_field(item, "bonus_score", 0),
+                    "总分": get_match_field(item, "score", 0),
+                    "岗位": get_match_field(item, "job_title", ""),
                 }
                 for index, item in enumerate(candidates, start=1)
             ]
@@ -511,12 +514,12 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
         st.info("本批次没有可供人工查看的合格简历。")
         return
 
-    candidates = [refresh_candidate_score(item) for item in candidates]
+    candidates = [refresh_legacy_candidate_score(item) for item in candidates]
 
     st.markdown(f"### {title}")
 
     def value(item, name: str, default=None):
-        return _match_value(item, name, default)
+        return get_match_field(item, name, default)
 
     selected = st.selectbox(
         "选择候选人",
@@ -608,12 +611,13 @@ def _safe_project_file(path_value: str, suffixes: set[str]) -> Path | None:
     return path
 
 
-def _match_value(item, name: str, default=None):
+def get_match_field(item, name: str, default=None):
+    """兼容 dataclass 和历史导出 dict 的匹配结果取值。"""
     return item.get(name, default) if isinstance(item, dict) else getattr(item, name, default)
 
 
-def refresh_candidate_score(item):
-    """Recalculate legacy export rows with the current scoring model."""
+def refresh_legacy_candidate_score(item):
+    """用当前评分模型刷新旧导出记录中的分数字段。"""
     if not isinstance(item, dict):
         return item
     if item.get("semantic_bonus_evaluated"):
@@ -622,12 +626,12 @@ def refresh_candidate_score(item):
     job_id = item.get("job_id")
     if not resume_id or not job_id:
         return item
-    current = load_current_match(resume_id, job_id)
+    current = load_current_match_snapshot(resume_id, job_id)
     return item | current
 
 
 @st.cache_data(show_spinner=False)
-def load_current_match(resume_id: str, job_id: str) -> dict:
+def load_current_match_snapshot(resume_id: str, job_id: str) -> dict:
     from src.resume_agent.mcp_tools import match_resume_to_job
 
     return match_resume_to_job(resume_id, job_id)["match"]
@@ -640,22 +644,26 @@ def load_resume_source_text(resume_id: str) -> dict:
     return get_resume_source_text(resume_id)
 
 
-def available_resume_dates() -> list[str]:
+def list_available_resume_dates() -> list[str]:
+    """列出本地简历库中已经存在的收到日期。"""
     root = Path("data") / "resumes" / "parsed"
     if not root.exists():
         return []
     return sorted([path.name for path in root.iterdir() if path.is_dir()], reverse=True)
 
 
-def split_items(value: str) -> list[str]:
+def parse_comma_separated_items(value: str) -> list[str]:
+    """解析岗位表单里的逗号分隔字段。"""
     return [item.strip() for item in value.replace("，", ",").split(",") if item.strip()]
 
 
-def split_lines(value: str) -> list[str]:
+def parse_nonempty_lines(value: str) -> list[str]:
+    """解析岗位职责等按行填写的文本。"""
     return [line.strip() for line in value.splitlines() if line.strip()]
 
 
-def age_range_label(job: JobRequirement) -> str:
+def format_age_requirement(job: JobRequirement) -> str:
+    """把岗位年龄上下限格式化成表格中可读的文本。"""
     if job.min_age is None and job.max_age is None:
         return "不限"
     if job.min_age is None:
@@ -665,7 +673,8 @@ def age_range_label(job: JobRequirement) -> str:
     return f"{job.min_age}-{job.max_age}"
 
 
-def export_rows(data: list[dict]) -> pd.DataFrame:
+def build_export_table_rows(data: list[dict]) -> pd.DataFrame:
+    """把导出 JSON 转成 Streamlit 展示用表格。"""
     return pd.DataFrame(
         [
             {
