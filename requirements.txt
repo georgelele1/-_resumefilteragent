@@ -1,12 +1,19 @@
+# Web UI and tabular rendering
 streamlit>=1.30
 pandas>=2.0
+pyarrow>=14.0
+
+# Data validation and model clients
 pydantic>=2.0
+openai>=2.0
+
 # LangChain 1.x 移除了 AgentExecutor/create_tool_calling_agent 旧版 API，
 # 本项目 agent 层基于 0.x API，因此锁定在 1.0 以下。
 langchain>=0.2,<1.0
 langchain-core>=0.2,<1.0
 langchain-openai>=0.1,<1.0
-openai>=2.0
+
+# Resume document parsing and visual OCR
 pypdf>=4.0
 pdfplumber>=0.11
 python-docx>=1.1
