@@ -1,0 +1,256 @@
+% !TEX program = xelatex
+\documentclass[11pt,a4paper,UTF8]{ctexart}
+\usepackage[landscape,margin=1.55cm,headheight=15pt]{geometry}
+\usepackage{graphicx,booktabs,array,tabularx,xcolor,tikz,enumitem,fancyhdr,hyperref,caption}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+
+\definecolor{navy}{HTML}{17243A}
+\definecolor{blue}{HTML}{2563EB}
+\definecolor{cyan}{HTML}{0891B2}
+\definecolor{green}{HTML}{059669}
+\definecolor{orange}{HTML}{EA580C}
+\definecolor{light}{HTML}{F3F6FA}
+\definecolor{muted}{HTML}{5B6472}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,pdftitle={简历筛查智能体项目成果报告}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.42em}
+\setlist[itemize]{leftmargin=1.5em,itemsep=0.25em,topsep=0.2em}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\color{muted}\small 简历筛查智能体 Demo}
+\rhead{\color{muted}\small 项目成果展示}
+\cfoot{\color{muted}\small \thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\newcommand{\metric}[2]{\begin{minipage}[c][1.55cm][c]{0.205\textwidth}\centering{\color{blue}\LARGE\bfseries #1}\\[-1mm]{\color{muted}\small #2}\end{minipage}}
+\newcommand{\shot}[2]{\begin{figure}[ht]\centering\includegraphics[width=\textwidth,height=0.69\textheight,keepaspectratio]{#1}\caption{#2}\end{figure}}
+\newcommand{\tagbox}[1]{\colorbox{light}{\strut\hspace{0.35em}\textcolor{navy}{#1}\hspace{0.35em}}}
+
+\begin{document}
+
+% 封面
+\thispagestyle{empty}
+\vspace*{1.4cm}
+{\color{navy}\Huge\bfseries 简历筛查智能体项目成果报告}\par
+\vspace{0.35cm}
+{\Large 从多格式简历解析到可解释 Top N 候选人输出的完整闭环}\par
+\vspace{0.8cm}
+{\color{blue}\rule{\textwidth}{2.2pt}}\par
+\vspace{0.8cm}
+\metric{10}{已配置岗位}\hfill
+\metric{14}{已入库简历}\hfill
+\metric{Top N}{筛选方式}\hfill
+\metric{1}{成果导出批次}
+\vspace{1.0cm}
+
+\begin{tabularx}{\textwidth}{>{\bfseries\color{navy}}p{3.4cm}X}
+项目定位 & 面向 HR 初筛场景的可运行智能体原型，覆盖岗位维护、简历解析、分类归档、批量匹配、人工复核与结果导出。\\[2mm]
+核心原则 & 硬约束优先、规则结果可解释、模型能力可降级、候选人按岗位招聘人数返回 Top N。\\[2mm]
+技术栈 & \tagbox{Python}\quad\tagbox{Streamlit}\quad\tagbox{OpenAI API}\quad\tagbox{LangChain}\quad\tagbox{MCP}\quad\tagbox{Pydantic}\quad\tagbox{JSON/CSV}\\
+\end{tabularx}
+\vfill
+{\color{muted}\small 项目成果基于当前 Demo 数据快照整理：2026-07-13}
+\newpage
+
+\section*{1. 业务目标与成果概览}
+\begin{minipage}[t]{0.47\textwidth}
+\subsection*{业务痛点}
+\begin{itemize}
+  \item 简历来源和格式分散，人工录入与归档成本高。
+  \item 不同岗位筛选规则不一致，结果难以复核和解释。
+  \item 批量初筛重复劳动多，人工精力应聚焦在候选人复核。
+  \item 纯大模型筛选存在成本、稳定性和一致性风险。
+\end{itemize}
+\subsection*{解决方案}
+构建一套以确定性规则为主干、LLM 为增强能力的简历筛查智能体：多格式文档统一解析为结构化 JSON；按日期和领域归档；先执行学历、年龄、年限等硬约束，再进行技能、关键词、领域及语义证据评分；最终返回与招聘人数一致的 Top N 名单。
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\subsection*{已交付能力}
+\begin{tabularx}{\textwidth}{>{\bfseries}p{3cm}X}
+岗位管理 & 新增/编辑岗位，维护硬约束、必备技能、加分能力、关键词与职责。\\
+智能入库 & 支持 TXT、MD、PDF、DOCX、PNG、JPG、WEBP，自动选择文本、版面或视觉 OCR。\\
+数据治理 & 生成唯一简历 ID，按收到日期和领域归档原文及解析 JSON。\\
+批量筛查 & 硬约束门控、基础分、语义加分、总分排序、Top N 与储备名单。\\
+人工复核 & 展示原始文本、匹配理由、证据和分项得分。\\
+成果导出 & 输出 JSON/CSV 批次，保留候选人、岗位、分数、约束状态与路径。\\
+\end{tabularx}
+\end{minipage}
+
+\vfill
+\begin{center}
+\colorbox{light}{\parbox{0.93\textwidth}{\centering\large\bfseries
+成果价值：把“上传文件”转化为“可解释候选名单”，形成可演示、可复核、可扩展的招聘初筛闭环。}}
+\end{center}
+\newpage
+
+\section*{2. 端到端工作流程}
+\begin{center}
+\begin{tikzpicture}[
+  node distance=8mm and 9mm,
+  box/.style={rounded corners=3pt,draw=blue!55,fill=blue!6,minimum width=3.25cm,minimum height=1.0cm,align=center,font=\small},
+  decision/.style={diamond,aspect=2.1,draw=orange!70,fill=orange!8,align=center,font=\small,inner sep=2pt},
+  out/.style={rounded corners=3pt,draw=green!65,fill=green!8,minimum width=3.25cm,minimum height=1.0cm,align=center,font=\small},
+  arrow/.style={-{Stealth[length=2.3mm]},thick,draw=navy!70}
+]
+\node[box] (upload) {HR 上传简历\\PDF/DOCX/TXT/图片};
+\node[box,right=of upload] (route) {智能路由\\文本解析 / OCR};
+\node[box,right=of route] (parse) {字段抽取与标准化\\严格 Schema 可选核验};
+\node[box,right=of parse] (store) {生成 ID 与 metadata\\按日期/领域归档};
+\node[box,below=13mm of store] (job) {岗位库\\约束、技能、关键词、权重};
+\node[box,left=of job] (batch) {批量匹配\\指定类别/日期与岗位};
+\node[decision,left=of batch] (hard) {硬约束\\全部通过？};
+\node[box,left=of hard] (score) {基础评分 + 语义加分\\保留证据与理由};
+\node[out,below=13mm of score] (rank) {总分降序\\Top N + 储备名单};
+\node[out,right=of rank] (review) {人工复核\\原文、JSON、评分明细};
+\node[out,right=of review] (export) {结果导出\\JSON / CSV};
+\node[out,below=13mm of hard] (reject) {淘汰但保留入库记录\\支持后续岗位再匹配};
+
+\draw[arrow] (upload)--(route);
+\draw[arrow] (route)--(parse);
+\draw[arrow] (parse)--(store);
+\draw[arrow] (store)--(job);
+\draw[arrow] (job)--(batch);
+\draw[arrow] (batch)--(hard);
+\draw[arrow] (hard)--node[above,font=\scriptsize]{是}(score);
+\draw[arrow] (hard)--node[right,font=\scriptsize]{否}(reject);
+\draw[arrow] (score)--(rank);
+\draw[arrow] (rank)--(review);
+\draw[arrow] (review)--(export);
+\end{tikzpicture}
+\end{center}
+
+\subsection*{设计要点}
+\begin{tabularx}{\textwidth}{>{\bfseries\color{navy}}p{3.3cm}X >{\bfseries\color{navy}}p{3.3cm}X}
+确定性主流程 & 硬约束与基础评分不依赖模型，保障批处理稳定性。 & 智能增强 & LLM 用于路由、OCR、Schema 核验、语义证据评分和复核解释。\\
+可解释 & 每个结果保留约束结论、命中项、原文证据和得分拆分。 & 可降级 & 模型或路由不可用时自动回退到规则解析，核心流程继续运行。\\
+低上下文成本 & 批量阶段优先读取 metadata，人工复核时才调取完整原文。 & 接口复用 & Streamlit、CLI、MCP 与 LangChain 复用同一套核心函数。\\
+\end{tabularx}
+\newpage
+
+\section*{3. 岗位配置与简历智能入库}
+\begin{minipage}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth,height=0.57\textheight,keepaspectratio]{images/02_jobs.png}
+\captionof{figure}{岗位库：维护岗位约束、技能、关键词、职责及分析模板}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth,height=0.57\textheight,keepaspectratio]{images/01_ingest.png}
+\captionof{figure}{简历入库：选择 OCR 路由并启用 LLM 严格 Schema 核验}
+\end{minipage}
+
+\begin{tabularx}{\textwidth}{>{\bfseries}p{3cm}X}
+岗位配置成果 & 已维护 10 个岗位；岗位 JSON 支持最低学历、工作年限、年龄区间、必备/加分技能、关键词、职责和权重。\\
+文档兼容成果 & 上传端覆盖文本、办公文档、PDF 和常见图片；路由可选择 pdfplumber、Pandoc 或视觉 OCR。\\
+结构化成果 & 每份简历生成唯一 ID 和固定 metadata，并保留原文、版面块、解析方式及警告信息。\\
+可靠性设计 & 严格 Schema 核验失败不阻断入库；系统保留规则解析结果并明确标注降级状态。\\
+\end{tabularx}
+\newpage
+
+\section*{4. 简历库与批量筛查成果}
+\begin{minipage}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth,height=0.56\textheight,keepaspectratio]{images/03_resumes.png}
+\captionof{figure}{简历库：按类别、日期检索，查看 JSON 并支持受控删除}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth,height=0.56\textheight,keepaspectratio]{images/04_screening.png}
+\captionof{figure}{批量筛查：硬约束门控、分项评分、预选与储备名单}
+\end{minipage}
+
+\subsection*{两阶段筛选机制}
+\begin{tabularx}{\textwidth}{>{\bfseries\color{navy}}p{3cm}X p{1.2cm} >{\bfseries\color{navy}}p{3cm}X}
+阶段一：硬约束 & 学历、年龄、工作年限必须全部满足；失败者不进入排名。 && 阶段二：软评分 & 必备技能、岗位关键词和领域形成基础分，项目/工作证据形成可选语义加分。\\
+输出规则 & 通过者按总分降序排列，按招聘人数返回 Top N。 && 业务保留 & 超出 Top N 的合格者进入储备名单，便于后续调取。\\
+\end{tabularx}
+\newpage
+
+\section*{5. 人工复核与成果导出}
+\begin{minipage}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth,height=0.56\textheight,keepaspectratio]{images/05_review.png}
+\captionof{figure}{单人复核：查看原始简历文本、技能与完整匹配理由}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth,height=0.56\textheight,keepaspectratio]{images/06_export.png}
+\captionof{figure}{导出结果：调取合格候选人及其评分、岗位和 JSON 路径}
+\end{minipage}
+
+\begin{itemize}
+  \item 复核界面同时展示候选人概况、硬约束结论、基础分、语义加分、总分与证据说明。
+  \item 原始简历文本与结构化 JSON 均可调取，便于 HR 检查模型或规则是否误判。
+  \item 导出批次支持 JSON/CSV，既适合程序对接，也适合业务人员在表格工具中继续处理。
+  \item 当前 Demo 已完成 1 个导出批次；示例批次输出 2 名 Top N 候选人。
+\end{itemize}
+\newpage
+
+\section*{6. 技术架构与工程成果}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm,
+ layer/.style={rounded corners=3pt,draw=navy!35,fill=light,minimum width=22cm,minimum height=1.0cm,align=center,font=\small},
+ arr/.style={-{Stealth[length=2mm]},thick,draw=blue!65}]
+\node[layer] (ui) {\textbf{交互层}\quad Streamlit Web Demo \quad | \quad CLI};
+\node[layer,below=of ui] (agent) {\textbf{编排层}\quad LangChain Agent \quad | \quad MCP Tools \quad | \quad 确定性 Runnable Chain};
+\node[layer,below=of agent] (core) {\textbf{业务层}\quad 文档提取 \quad 字段解析 \quad 归档存储 \quad 硬约束匹配 \quad 基础评分 \quad 语义加分};
+\node[layer,below=of core] (model) {\textbf{智能层}\quad OpenAI 文本/视觉模型 \quad 严格 Schema 输出 \quad OCR 路由 \quad 证据核验};
+\node[layer,below=of model] (data) {\textbf{数据层}\quad 岗位 JSON \quad 简历原文 \quad 解析 JSON \quad 导出 JSON/CSV};
+\draw[arr] (ui)--(agent); \draw[arr] (agent)--(core); \draw[arr] (core)--(model); \draw[arr] (model)--(data);
+\end{tikzpicture}
+\end{center}
+
+\begin{minipage}[t]{0.48\textwidth}
+\subsection*{工程亮点}
+\begin{itemize}
+  \item 核心业务逻辑与界面、Agent 解耦，避免多入口逻辑漂移。
+  \item Pydantic Schema 约束模型输出，记录输入截断、token 使用等元数据。
+  \item LangChain 0.x/1.x 兼容层保障 Agent API 升级后的可运行性。
+  \item 模型能力均有明确降级路径，批量主流程可离线运行。
+  \item 评分理由与证据同结果保存，支持审计与人工复核。
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}
+\subsection*{当前数据成果}
+\begin{tabularx}{\textwidth}{Xr}
+岗位配置 & \textbf{10 个}\\
+结构化简历 & \textbf{14 份}\\
+筛选模式 & \textbf{硬约束 + Top N}\\
+导出批次 & \textbf{1 批}\\
+输出格式 & \textbf{JSON / CSV}\\
+文档类型 & \textbf{7 类}\\
+\end{tabularx}
+\end{minipage}
+\newpage
+
+\section*{7. 项目价值、边界与下一步}
+\begin{minipage}[t]{0.31\textwidth}
+\subsection*{业务价值}
+\begin{itemize}
+  \item 将重复的录入、分类和初筛操作自动化。
+  \item 用统一岗位模板提升筛选口径一致性。
+  \item 将 HR 精力转向证据复核和面试判断。
+  \item 保留储备人才，支持跨岗位再次匹配。
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.31\textwidth}
+\subsection*{当前边界}
+\begin{itemize}
+  \item JSON 文件库适合单机 Demo，尚非多用户生产存储。
+  \item 正式候选人数据需要权限、脱敏、加密和审计机制。
+  \item OCR、复杂排版与语义判断仍需基准集持续评测。
+  \item 年龄筛选等条件应配置合规开关和审批流程。
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.31\textwidth}
+\subsection*{演进路线}
+\begin{enumerate}[leftmargin=1.6em,itemsep=0.25em]
+  \item 接入 PostgreSQL、对象存储与 RBAC。
+  \item 建立解析/匹配评测集和自动化测试。
+  \item 增加去重、候选人版本与审计日志。
+  \item 对接 ATS、飞书或企业招聘系统。
+  \item 加入监控、成本统计及模型/规则版本追踪。
+\end{enumerate}
+\end{minipage}
+
+\vfill
+\begin{center}
+\colorbox{navy}{\parbox{0.92\textwidth}{\centering\color{white}\Large\bfseries
+项目已完成从岗位定义、简历入库、智能筛选到结果导出的可运行闭环，\\[1mm]
+验证了“确定性规则主干 + LLM 增强 + 人工复核”的技术路径。}}
+\end{center}
+
+\end{document}
