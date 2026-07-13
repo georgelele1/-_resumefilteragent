@@ -12,8 +12,19 @@
     "langchain",
     "langgraph."
   ],
-  "description": "负责智能体开发",
-  "responsibilities": [],
+  "description": "负责企业级人工智能智能体（AI Agent）及相关后端服务的设计、开发与落地，基于大语言模型、LangChain、LangGraph 等技术构建稳定、可扩展的智能应用，并推动项目从原型验证走向生产部署。",
+  "responsibilities": [
+    "负责 AI Agent 系统的架构设计、功能开发、测试及持续优化。",
+    "基于 LangChain、LangGraph 等框架开发单智能体、多智能体及工作流应用。",
+    "负责大语言模型接入，以及提示词、上下文管理、工具调用和任务规划等能力的实现。",
+    "使用 Python、FastAPI 开发高性能后端接口及智能体服务。",
+    "负责 Redis、SQL 数据库的设计与应用，实现缓存、状态管理及数据持久化。",
+    "根据业务需求完成知识库、RAG、模型应用等人工智能解决方案的设计与落地。",
+    "参与 React 前端功能开发，配合完成智能应用的端到端交付。",
+    "使用 Docker 完成服务容器化、部署和运行环境管理。",
+    "持续跟踪 LLM、Agent、计算机视觉等领域的新技术，并推动其在实际业务中的应用。",
+    "编写技术文档，参与代码评审，保障系统的可维护性、稳定性与可扩展性。"
+  ],
   "skill_requirements": {},
   "analysis_template": {},
   "min_age": null,
