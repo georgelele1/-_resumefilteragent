@@ -27,6 +27,96 @@
 
 大模型在本项目中承担四类增强任务：文档提取路由（`OCR_MODE=agent` 时选择 pdfplumber/Pandoc/视觉 OCR）、扫描件视觉 OCR、软评分中"加分能力"的语义证据评审、单份候选人复核分析。硬约束判断和基础分评分始终是确定性规则，保证批量初筛可控、可解释、零模型成本。未设置 `OPENAI_API_KEY` 或将 `OCR_MODE` 设为 `auto`/`off` 时，入库和批量筛查全流程可离线运行（智能体路由会自动降级为确定性提取）。
 
+## 智能体清单
+
+项目包含 3 个业务智能体。其中前两个是具备“模型判断 -> 工具调用 -> 读取结果 -> 继续调用或结束”循环的 LangChain Tool-calling Agent；第三个是面向单份候选人的复核分析智能体，使用一次 OpenAI Responses API 调用生成分析结果。
+
+### 1. 文档提取路由智能体
+
+- 入口：`src/resume_agent/langchain_agent/document_agent.py`
+- 创建函数：`create_document_extraction_agent`
+- 默认模型：`DOCUMENT_ROUTER_MODEL=gpt-5.4-mini`
+- 职责：先检查文件格式和文本质量，再选择 pdfplumber、Pandoc 或视觉 OCR 工具。
+- Agent Loop：有，由 LangChain `create_agent` 驱动工具调用循环；工具返回完整提取结果后结束。
+- 可用工具：`inspect_resume_document`、`extract_document_with_pdfplumber`、`extract_document_with_pandoc`、`extract_document_with_vision`。
+- 降级策略：智能体路由失败时自动回退到确定性 `auto` 提取流程，并在结果中记录警告。
+
+### 2. 简历筛查智能体
+
+- 入口：`src/resume_agent/langchain_agent/agent.py`
+- 创建函数：`create_resume_screening_agent`
+- 模型：由调用方传入 `BaseChatModel`。
+- 职责：理解自然语言筛查任务，查询简历与岗位数据，执行硬约束、评分、批量匹配和结果导出。
+- Agent Loop：有，由 LangChain `create_agent` 根据任务连续选择工具，直到生成最终答复。
+- 可用工具：简历日期与 metadata 查询、单份简历读取、岗位查询与更新、约束评估、单份/批量匹配、导出批次查询，共 12 个 StructuredTool。
+- 执行原则：批量阶段优先读取 metadata；仅在单份复核时读取完整原文，降低上下文和模型成本。
+
+### 3. 单份简历复核分析智能体
+
+- 入口：`src/resume_agent/langchain_agent/resume_analysis_agent.py`
+- 调用函数：`analyze_resume`
+- 默认模型：`ANALYSIS_MODEL=gpt-5.5`
+- 职责：读取候选人原始简历、岗位描述、职责、技能要求和已有匹配结果，生成面向 HR 的综合复核分析。
+- Agent Loop：无；当前实现为一次 OpenAI Responses API 调用，不执行多步工具循环。
+- 输出内容：岗位适配结论、硬约束复核、能力证据、风险点和建议追问方向。
+
+### 模型增强模块（不单独计为 Agent）
+
+| 模块 | 文件 | 默认模型 | 作用 |
+| --- | --- | --- | --- |
+| 视觉 OCR | `vision_extractor.py` | `OCR_MODEL=gpt-5.4-mini` | 提取扫描 PDF 和图片简历的结构化内容 |
+| 严格 Schema 核验 | `llm_resume_workflow.py` | `RESUME_REVIEW_MODEL=gpt-5.4-mini` | 核验教育、工作时间线和能力证据 |
+| 语义加分评审 | `semantic_scorer.py` | `SCORING_MODEL=gpt-5.4-mini` | 根据工作与项目原文证据评估加分能力 |
+
+### 确定性 Chain（不调用模型）
+
+- `build_date_screening_chain`：按日期和岗位执行批量筛查。
+- `build_resume_review_chain`：读取单份简历与岗位并返回确定性匹配结果。
+
+因此，当前项目可以概括为：**3 个业务智能体、2 个具备 Tool-calling Loop 的 Agent、3 个模型增强模块、2 条确定性 Chain、1 个 MCP Server 和 16 个 MCP Tools**。
+
+## MCP Server 与工具清单
+
+项目提供 1 个本地 stdio MCP Server：`resume-screening-mcp`，入口为 `src/resume_agent/mcp_server.py`。MCP Server 将文档提取、简历查询、岗位维护、匹配和导出能力统一暴露为 16 个工具。LangChain StructuredTool 与 MCP Tool 复用 `src/resume_agent/mcp_tools.py` 中的同一套业务函数，避免产生两套不同的处理逻辑。
+
+### 文档检查与提取工具（4 个）
+
+| MCP 工具 | 主要输入 | 用途 |
+| --- | --- | --- |
+| `inspect_resume_document` | `file_path` | 首先检查简历扩展名、文本质量和可用提取工具，为路由智能体提供选择依据。 |
+| `extract_document_with_pdfplumber` | `file_path` | 提取文本型 PDF 的文字、页码、版面块和坐标，不调用视觉模型。 |
+| `extract_document_with_pandoc` | `file_path` | 使用 Pandoc AST 提取 DOCX 的标题、段落、列表和表格结构。 |
+| `extract_document_with_vision` | `file_path` | 对扫描 PDF 或图片执行视觉 OCR；仅在本地文本不足时调用。 |
+
+### 简历查询工具（4 个）
+
+| MCP 工具 | 主要输入 | 用途 |
+| --- | --- | --- |
+| `list_resume_dates` | 无 | 列出简历数据库中已有的收到日期，帮助确定批量筛查范围。 |
+| `fetch_resume_metadata` | `received_date`、`domain`（可选） | 按日期和领域查询简历 metadata，不返回完整原文，节省上下文。 |
+| `get_resume_json` | `resume_id` | 获取指定候选人的完整结构化简历 JSON。 |
+| `get_resume_source_text` | `resume_id` | 定位原始简历文件并临时提取全文，供人工复核或分析智能体使用。 |
+
+### 岗位查询与维护工具（4 个）
+
+| MCP 工具 | 主要输入 | 用途 |
+| --- | --- | --- |
+| `fetch_jobs` | 无 | 列出岗位库中的所有岗位及其基础配置。 |
+| `get_job_json` | `job_id` | 获取指定岗位的硬约束、技能、关键词和评分权重。 |
+| `get_job_analysis_template` | `job_id` | 获取岗位描述、职责、分层技能要求和复核分析模板。 |
+| `update_job` | 完整 `job` 对象 | 新增或更新岗位 JSON，供岗位管理页面和智能体复用。 |
+
+### 匹配与导出工具（4 个）
+
+| MCP 工具 | 主要输入 | 用途 |
+| --- | --- | --- |
+| `evaluate_resume_constraints` | `resume_id`、`job_id` | 先检查学历、年龄、工作年限等硬约束，通过后返回软评分明细。 |
+| `match_resume_to_job` | `resume_id`、`job_id` | 对单份简历和岗位执行完整两阶段匹配，返回得分、状态和理由。 |
+| `match_date_to_job` | `received_date`、`job_id`、`export_passed` | 按收到日期批量匹配岗位、排序候选人，并可导出 JSON/CSV。 |
+| `list_exports` | 无 | 列出已经生成的筛选导出批次，供界面或智能体查询。 |
+
+MCP 工具本身不负责自由推理：工具执行确定性业务函数，智能体负责根据任务选择调用顺序、读取结果并决定继续调用还是结束。这种划分使筛选规则可以独立测试，也保证 Streamlit、CLI、MCP 和 LangChain 的结果一致。
+
 ## 目录结构
 
 ```text
@@ -264,4 +354,3 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 - Streamlit 官方文档
 - LangChain 官方文档
 - MCP 协议公开说明
-
