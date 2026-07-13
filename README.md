@@ -6,7 +6,7 @@
 
 ## 功能概览
 
-1. 简历入库：上传 TXT、MD、PDF、DOCX、PNG、JPG、JPEG、WEBP 简历，提取文本并生成结构化 JSON。
+1. 简历入库：上传 TXT、MD、PDF、DOCX 简历，提取文本并生成结构化 JSON。
 2. 日期分类：原始简历、上传缓存、解析 JSON 都按收到日期归档。
 3. 自动 metadata：生成 `resume_id`、姓名、出生日期、收到日期、领域分类、原始文件路径。
 4. 岗位库：使用 JSON 描述岗位硬约束、技能要求、关键词和评分权重。
@@ -23,7 +23,7 @@
 - JSON 文件数据库：便于面试演示和代码审查，结构直观，后续可迁移到 SQLite/PostgreSQL/MongoDB。
 - LangChain：作为可选编排层，把本地工具包装成 tools/chains/agent。
 - MCP：作为智能体工具调用协议原型，让 Agent 可以按需读取简历 metadata、岗位 JSON 和匹配结果。
-- 大模型 API：使用 OpenAI API。主模型 `gpt-5.5` 用于单份候选人复核分析，轻量模型 `gpt-5.4-mini` 用于文档路由、视觉 OCR、语义加分和严格 Schema 核验。轻量任务优先使用 mini 模型控制成本；需要综合推理和中文解释的复核任务使用主模型。所有模型均可通过环境变量替换。
+- 大模型 API：使用 OpenAI API。主模型 `gpt-5.5`（对话式筛查 Agent、单份复核分析），轻量模型 `gpt-5.4-mini`（文档提取路由、视觉 OCR、语义加分评审），与 `.env.example` 中的配置一致。选择原因：轻量模型成本低、支持结构化输出和视觉输入，足以覆盖 OCR、路由和证据抽取类任务；复核分析需要更强的推理和中文表达，交给主模型。
 
 大模型在本项目中承担四类增强任务：文档提取路由（`OCR_MODE=agent` 时选择 pdfplumber/Pandoc/视觉 OCR）、扫描件视觉 OCR、软评分中"加分能力"的语义证据评审、单份候选人复核分析。硬约束判断和基础分评分始终是确定性规则，保证批量初筛可控、可解释、零模型成本。未设置 `OPENAI_API_KEY` 或将 `OCR_MODE` 设为 `auto`/`off` 时，入库和批量筛查全流程可离线运行（智能体路由会自动降级为确定性提取）。
 
@@ -53,7 +53,7 @@ src/resume_agent/
   langchain_agent/            # LangChain tools/chains/agent
 ```
 
-## 安装与模型选择
+## 安装
 
 建议使用 Python 3.10+。
 
@@ -63,26 +63,33 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-复制环境变量模板：
+API Key 不要写入代码。需要调用大模型时使用环境变量：
 
 ```powershell
-Copy-Item .env.example .env
+$env:OPENAI_API_KEY="你的 API Key"
 ```
 
-在 `.env` 中填写 `OPENAI_API_KEY`，不要把真实密钥提交到代码仓库。也可以在 Streamlit 侧边栏临时输入 API Key；该值只保存在当前会话和进程内存中。
+## 快速运行
 
-### 模型配置
+生成示例岗位和示例简历：
 
-| 环境变量 | 默认模型 | 用途 |
-| --- | --- | --- |
-| `OPENAI_MODEL` | `gpt-5.5` | 主模型及其他模型未单独配置时的回退值 |
-| `ANALYSIS_MODEL` | `gpt-5.5` | 单份候选人复核、综合解释 |
-| `DOCUMENT_ROUTER_MODEL` | `gpt-5.4-mini` | PDF、DOCX、图片等文档提取工具路由 |
-| `OCR_MODEL` | `gpt-5.4-mini` | 扫描 PDF 和图片视觉 OCR |
-| `SCORING_MODEL` | `gpt-5.4-mini` | 加分能力的语义证据评审 |
-| `RESUME_REVIEW_MODEL` | `gpt-5.4-mini` | 教育、时间线和能力证据的严格 Schema 核验 |
+```powershell
+python -m src.resume_agent.cli init-samples
+```
 
-如账号无法使用默认模型，只需在 `.env` 中将对应变量改为账号可用且支持相关输入类型的 OpenAI 模型。未配置 API Key 时，确定性解析、硬约束筛选和基础评分仍可运行；模型增强功能会关闭或降级。
+导入示例简历：
+
+```powershell
+python -m src.resume_agent.cli ingest samples\resume_zhang_san.txt --received-date 2026-07-11
+```
+
+按日期批量匹配岗位：
+
+```powershell
+python -m src.resume_agent.cli match --date 2026-07-11 --job-id fintech_backend_engineer
+```
+
+导出结果会生成在 `exports/` 目录。
 
 ## Streamlit Demo
 
@@ -93,11 +100,9 @@ streamlit run app.py
 页面包含：
 
 - 岗位库：新增或更新岗位硬约束和软评分配置。
-- 简历入库：上传 TXT、MD、PDF、DOCX 或图片简历并解析归档。
+- 简历入库：上传 TXT、MD、PDF、DOCX 简历并解析归档。
 - 批量筛查：选择收到日期和岗位，执行“硬约束 + 软评分”的两步筛查。
 - 导出结果：查看通过初筛的 JSON/CSV 批次。
-
-入库时可选“启用 LLM 严格 Schema 核验”。系统在文本/OCR 提取后核验教育经历、工作时间线和项目能力证据；确定性代码负责合并重叠工作月份和检查日期冲突。学校认可度仅作为待核验的加分候选，没有简历内明确排名或认证证据时不用于硬约束。单份输出默认最多 4000 token；若结构化 JSON 因输出截断而不完整，系统会扩容重试一次，仍失败时自动回退规则解析。
 
 ## 示例解析结果
 
@@ -240,7 +245,7 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 ### 4. 解析、匹配与业务能力
 
 - 接入 OCR：PaddleOCR、Azure OCR 或其他云 OCR。
-- 扩充学校认可度的版本化外部数据集，替代仅基于简历证据的待核验判断。
+- 接入 LLM：使用“文本 + OCR 结果 -> 严格 JSON schema”的方式提升复杂简历解析效果。
 - 增加置信度：对姓名、学历、年限、技能等字段输出抽取置信度和证据片段。
 - 增加去重：按手机号、邮箱、姓名和简历 hash 识别重复投递。
 - 增加 ATS 对接：导出到飞书、企业微信、邮件或 HR 系统 API。
@@ -259,3 +264,4 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 - Streamlit 官方文档
 - LangChain 官方文档
 - MCP 协议公开说明
+
