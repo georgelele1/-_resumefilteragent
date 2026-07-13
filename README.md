@@ -104,6 +104,8 @@ streamlit run app.py
 - 批量筛查：选择收到日期和岗位，执行“硬约束 + 软评分”的两步筛查。
 - 导出结果：查看通过初筛的 JSON/CSV 批次。
 
+入库时可选“启用 LLM 严格 Schema 核验”。系统在文本/OCR 提取后核验教育经历、工作时间线和项目能力证据；确定性代码负责合并重叠工作月份和检查日期冲突。学校认可度仅作为待核验的加分候选，没有简历内明确排名或认证证据时不用于硬约束。单份输出默认最多 4000 token；若结构化 JSON 因输出截断而不完整，系统会扩容重试一次，仍失败时自动回退规则解析。
+
 ## 示例解析结果
 
 示例简历：`samples/resume_zhang_san.txt`
@@ -245,7 +247,7 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 ### 4. 解析、匹配与业务能力
 
 - 接入 OCR：PaddleOCR、Azure OCR 或其他云 OCR。
-- 接入 LLM：使用“文本 + OCR 结果 -> 严格 JSON schema”的方式提升复杂简历解析效果。
+- 扩充学校认可度的版本化外部数据集，替代仅基于简历证据的待核验判断。
 - 增加置信度：对姓名、学历、年限、技能等字段输出抽取置信度和证据片段。
 - 增加去重：按手机号、邮箱、姓名和简历 hash 识别重复投递。
 - 增加 ATS 对接：导出到飞书、企业微信、邮件或 HR 系统 API。
@@ -264,4 +266,3 @@ python -m src.resume_agent.langchain_agent.demo review --resume-id RES-20260711-
 - Streamlit 官方文档
 - LangChain 官方文档
 - MCP 协议公开说明
-

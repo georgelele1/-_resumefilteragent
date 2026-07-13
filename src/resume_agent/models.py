@@ -31,6 +31,10 @@ class ResumeProfile:
     experiences: list[dict[str, Any]] = field(default_factory=list)
     raw_text: str = ""
     document_structure: dict[str, Any] = field(default_factory=dict)
+    llm_review: dict[str, Any] = field(default_factory=dict)
+    llm_review_meta: dict[str, Any] = field(default_factory=dict)
+    timeline_validation: dict[str, Any] = field(default_factory=dict)
+    capability_evidence: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

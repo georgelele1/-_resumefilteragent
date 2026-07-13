@@ -235,6 +235,11 @@ def render_ingest_tab() -> None:
     }[ocr_mode_label]
     st.subheader("上传简历并自动入库")
     received_date = st.date_input("简历收到日期", value=date.today())
+    llm_review_enabled = st.checkbox(
+        "启用 LLM 严格 Schema 核验",
+        value=False,
+        help="核验教育经历、工作时间线和项目能力证据；输出上限默认 4000 token。失败时保留规则解析结果。",
+    )
     files = st.file_uploader(
         "上传简历文件",
         type=["txt", "md", "pdf", "docx", "png", "jpg", "jpeg", "webp"],
@@ -251,6 +256,15 @@ def render_ingest_tab() -> None:
                 upload_path.write_bytes(uploaded_file.getbuffer())
                 document = extract_document(upload_path, vision_mode=ocr_mode)
                 profile = parse_resume_document(document, upload_path, str(received_date))
+                review_status = "未启用"
+                if llm_review_enabled:
+                    try:
+                        from src.resume_agent.llm_resume_workflow import review_resume_with_llm
+
+                        profile = review_resume_with_llm(document, profile)
+                        review_status = "已核验"
+                    except Exception as review_exc:
+                        review_status = f"已降级: {review_exc}"
                 raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
                 attach_source_provenance(profile, upload_path, raw_path, document.extraction_method)
                 parsed_path = save_resume(profile)
@@ -259,6 +273,7 @@ def render_ingest_tab() -> None:
                         "状态": "成功",
                         "文件": uploaded_file.name,
                         "提取方式": document.extraction_method,
+                        "LLM核验": review_status,
                         "警告": "；".join(document.warnings),
                         "简历ID": profile.metadata.resume_id,
                         "姓名": profile.metadata.candidate_name,
