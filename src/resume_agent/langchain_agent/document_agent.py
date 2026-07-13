@@ -9,6 +9,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from .tools import build_document_extraction_tools
+from .compat import create_compatible_agent
 
 
 SYSTEM_PROMPT = """你是简历文档提取路由智能体，可调用一组与 MCP server 同源的工具。
@@ -26,15 +27,7 @@ def create_document_extraction_agent(llm: BaseChatModel) -> Any:
             MessagesPlaceholder("agent_scratchpad"),
         ]
     )
-    try:
-        from langchain.agents import AgentExecutor, create_tool_calling_agent
-
-        agent = create_tool_calling_agent(llm, tools, prompt)
-    except ImportError:
-        from langchain.agents import AgentExecutor, create_openai_tools_agent
-
-        agent = create_openai_tools_agent(llm, tools, prompt)
-    return AgentExecutor(agent=agent, tools=tools, verbose=True)
+    return create_compatible_agent(llm, tools, SYSTEM_PROMPT, prompt)
 
 
 def extract_document_with_agent(path: Path) -> Any:
