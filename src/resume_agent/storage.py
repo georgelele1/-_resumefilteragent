@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import hashlib
 import mimetypes
+import csv
 import shutil
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -18,11 +19,15 @@ JOBS_DIR = DATA_DIR / "jobs"
 RAW_RESUME_DIR = DATA_DIR / "resumes" / "raw"
 PARSED_RESUME_DIR = DATA_DIR / "resumes" / "parsed"
 EXPORT_DIR = ROOT / "exports"
+UPLOAD_DIR = DATA_DIR / "uploads"
 
 
 def ensure_dirs() -> None:
     for path in [JOBS_DIR, RAW_RESUME_DIR, PARSED_RESUME_DIR, EXPORT_DIR]:
         path.mkdir(parents=True, exist_ok=True)
+    from .bad_cases import ensure_bad_case_db
+
+    ensure_bad_case_db()
 
 
 def write_json(path: Path, payload: Any) -> None:
@@ -152,10 +157,12 @@ def delete_resume(resume_id: str) -> dict[str, list[str]]:
         raise ValueError(f"未找到简历: {resume_id}")
     data = read_json(parsed_path)
     source_value = data.get("metadata", {}).get("source_file")
+    metadata = data.get("metadata", {})
     deleted: list[str] = []
     skipped: list[str] = []
 
-    for path in [parsed_path, _safe_project_path(source_value)]:
+    source_path = _safe_stored_path(source_value, RAW_RESUME_DIR)
+    for path in [parsed_path, source_path]:
         if path is None:
             continue
         if path.exists() and path.is_file():
@@ -165,11 +172,104 @@ def delete_resume(resume_id: str) -> dict[str, list[str]]:
             skipped.append(str(path))
 
     _prune_empty_dirs(parsed_path.parent, PARSED_RESUME_DIR)
-    if source_value:
-        source_path = _safe_project_path(source_value)
-        if source_path is not None:
-            _prune_empty_dirs(source_path.parent, RAW_RESUME_DIR)
+    if source_path is not None:
+        _prune_empty_dirs(source_path.parent, RAW_RESUME_DIR)
+    upload_value = _delete_upload_copy(metadata)
+    if upload_value:
+        deleted.append(upload_value)
+    _remove_resume_from_exports(resume_id)
+    from .bad_cases import delete_bad_cases_for_resume
+
+    delete_bad_cases_for_resume(resume_id, [str(source_value or ""), str(upload_value or "")])
     return {"deleted": deleted, "skipped": skipped}
+
+
+def purge_expired_resumes(retention_days: int = 10, *, today: date | None = None) -> dict[str, Any]:
+    """Delete resume records and source copies older than the retention window."""
+    if retention_days < 1:
+        raise ValueError("简历保留天数必须大于 0。")
+    cutoff = (today or date.today()) - timedelta(days=retention_days)
+    purged: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+
+    for data, _ in iter_resume_records():
+        metadata = data.get("metadata", {})
+        received_value = str(metadata.get("received_date") or "")
+        try:
+            received_date = date.fromisoformat(received_value)
+        except ValueError:
+            errors.append({"resume_id": str(metadata.get("resume_id") or ""), "error": "收到日期格式无效"})
+            continue
+        if received_date >= cutoff:
+            continue
+
+        resume_id = str(metadata.get("resume_id") or "")
+        try:
+            result = delete_resume(resume_id)
+            purged.append(
+                {
+                    "resume_id": resume_id,
+                    "candidate_name": metadata.get("candidate_name", "未知"),
+                    "received_date": received_value,
+                    "deleted": result["deleted"],
+                }
+            )
+        except (OSError, ValueError) as exc:
+            errors.append({"resume_id": resume_id, "error": str(exc)})
+
+    return {
+        "retention_days": retention_days,
+        "cutoff_date": cutoff.isoformat(),
+        "purged": purged,
+        "errors": errors,
+    }
+
+
+def _delete_upload_copy(metadata: dict[str, Any]) -> str | None:
+    original_name = metadata.get("original_filename")
+    received_date = str(metadata.get("received_date") or "")
+    if not original_name or not received_date:
+        return None
+    safe_name = Path(str(original_name).replace("\\", "/")).name
+    candidate = UPLOAD_DIR / received_date / safe_name
+    upload_path = _safe_path_under(candidate, UPLOAD_DIR)
+    if upload_path and upload_path.is_file():
+        upload_path.unlink()
+        _prune_empty_dirs(upload_path.parent, UPLOAD_DIR)
+        return str(upload_path)
+    return None
+
+
+def _remove_resume_from_exports(resume_id: str) -> None:
+    """Remove a forgotten candidate from persisted JSON and CSV match exports."""
+    if not EXPORT_DIR.exists():
+        return
+    for path in EXPORT_DIR.glob("matches_*.json"):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, list):
+            continue
+        filtered = [item for item in payload if not isinstance(item, dict) or item.get("resume_id") != resume_id]
+        if len(filtered) != len(payload):
+            write_json(path, filtered)
+    for path in EXPORT_DIR.glob("matches_*.csv"):
+        try:
+            with path.open("r", encoding="utf-8", newline="") as source:
+                reader = csv.DictReader(source)
+                rows = list(reader)
+                fieldnames = reader.fieldnames
+        except (OSError, csv.Error):
+            continue
+        if not rows or not fieldnames:
+            continue
+        filtered = [row for row in rows if row.get("resume_id") != resume_id]
+        if len(filtered) != len(rows):
+            with path.open("w", encoding="utf-8", newline="") as target:
+                writer = csv.DictWriter(target, fieldnames=fieldnames)
+                writer.writeheader()
+                writer.writerows(filtered)
 
 
 def save_match_export(received_date: str, job_id: str, results: list[MatchResult]) -> tuple[Path, Path]:
@@ -178,27 +278,28 @@ def save_match_export(received_date: str, job_id: str, results: list[MatchResult
     csv_path = EXPORT_DIR / f"matches_{received_date}_{job_id}.csv"
     write_json(json_path, [asdict(result) for result in results])
 
-    lines = [
-        "resume_id,candidate_name,job_id,job_title,base_score,bonus_score,score,passed,hard_constraints_passed,resume_json_path"
+    fieldnames = [
+        "resume_id", "candidate_name", "job_id", "job_title", "base_score", "bonus_score",
+        "score", "passed", "hard_constraints_passed", "resume_json_path",
     ]
-    for result in results:
-        lines.append(
-            ",".join(
-                [
-                    result.resume_id,
-                    result.candidate_name,
-                    result.job_id,
-                    result.job_title,
-                    f"{getattr(result, 'base_score', result.score):.1f}",
-                    f"{getattr(result, 'bonus_score', 0.0):.1f}",
-                    f"{result.score:.1f}",
-                    str(result.passed).lower(),
-                    str(result.hard_constraints_passed).lower(),
-                    result.resume_json_path,
-                ]
+    with csv_path.open("w", encoding="utf-8", newline="") as target:
+        writer = csv.DictWriter(target, fieldnames=fieldnames)
+        writer.writeheader()
+        for result in results:
+            writer.writerow(
+                {
+                    "resume_id": result.resume_id,
+                    "candidate_name": result.candidate_name,
+                    "job_id": result.job_id,
+                    "job_title": result.job_title,
+                    "base_score": f"{getattr(result, 'base_score', result.score):.1f}",
+                    "bonus_score": f"{getattr(result, 'bonus_score', 0.0):.1f}",
+                    "score": f"{result.score:.1f}",
+                    "passed": str(result.passed).lower(),
+                    "hard_constraints_passed": str(result.hard_constraints_passed).lower(),
+                    "resume_json_path": result.resume_json_path,
+                }
             )
-        )
-    csv_path.write_text("\n".join(lines), encoding="utf-8")
     return json_path, csv_path
 
 
@@ -227,17 +328,19 @@ def _looks_like_title_name(value: str) -> bool:
     return any(token in value for token in ["项目", "Agent", "AI-", "系统", "应用", "开发"])
 
 
-def _safe_project_path(path_value: str | None) -> Path | None:
+def _safe_stored_path(path_value: str | None, allowed_root: Path) -> Path | None:
     if not path_value:
         return None
     path = Path(path_value)
     if not path.is_absolute():
         path = ROOT / path
-    path = path.resolve()
-    root = ROOT.resolve()
-    if path == root or root not in path.parents:
-        return None
-    return path
+    return _safe_path_under(path, allowed_root)
+
+
+def _safe_path_under(path: Path, root: Path) -> Path | None:
+    resolved = path.resolve()
+    resolved_root = root.resolve()
+    return resolved if resolved_root in resolved.parents else None
 
 
 def _prune_empty_dirs(start: Path, stop: Path) -> None:
