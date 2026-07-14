@@ -2,6 +2,7 @@
 
 import json
 import os
+from html import escape
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -27,7 +28,9 @@ from src.resume_agent.storage import (
     save_job,
     save_match_export,
     save_resume,
+    purge_expired_resumes,
 )
+from src.resume_agent.bad_cases import CATEGORY_LABELS, list_bad_cases, save_bad_case, update_bad_case_status
 
 
 UPLOAD_DIR = Path("data") / "uploads"
@@ -55,17 +58,59 @@ _load_local_env()
 st.set_page_config(page_title="简历筛查智能体 Demo", page_icon="📄", layout="wide")
 
 
+def apply_app_styles() -> None:
+    """Add a small visual system without changing Streamlit's core behavior."""
+    st.markdown(
+        """
+        <style>
+        .block-container {padding-top: 2rem; padding-bottom: 3rem; max-width: 1500px;}
+        [data-testid="stMetric"] {
+            background: var(--secondary-background-color);
+            color: var(--text-color);
+            border: 1px solid rgba(128, 128, 128, .28); border-radius: 14px; padding: 14px 16px;
+            box-shadow: 0 3px 12px rgba(15, 23, 42, .04);
+        }
+        [data-testid="stMetricLabel"] {font-weight: 650;}
+        [data-testid="stMetricLabel"], [data-testid="stMetricValue"] {color: var(--text-color);}
+        .result-hero {
+            padding: 22px 24px; margin: 8px 0 20px; border-radius: 18px;
+            color: #f8fafc; background: linear-gradient(120deg, #0f766e, #0f4c81);
+            box-shadow: 0 10px 28px rgba(15, 76, 129, .16);
+        }
+        .result-hero h2 {margin: 0 0 6px; font-size: 1.45rem; color: white;}
+        .result-hero p {margin: 0; color: #dbeafe;}
+        .candidate-card {
+            padding: 16px 18px; margin-bottom: 10px; border: 1px solid #e2e8f0;
+            border-left: 5px solid #14b8a6; border-radius: 12px;
+            background: var(--secondary-background-color); color: var(--text-color);
+        }
+        .candidate-card strong {font-size: 1.08rem; color: var(--text-color);}
+        .candidate-card .score {float: right; font-size: 1.3rem; font-weight: 750; color: #14b8a6;}
+        .candidate-card .meta {margin-top: 6px; opacity: .72; font-size: .9rem;}
+        .candidate-card .reason {margin-top: 9px; color: var(--text-color);}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def main() -> None:
     ensure_dirs()
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+    retention_result = apply_resume_retention_policy()
+    apply_app_styles()
     configure_model_access()
     st.title("简历筛查智能体 Demo")
     st.caption("硬约束先筛选，通过者按匹配分排序，并按招聘人数返回 Top N。")
+    if retention_result["purged"]:
+        st.warning(f"数据保留策略已自动删除 {len(retention_result['purged'])} 份超过保留期限的简历。")
+    if retention_result["errors"]:
+        st.error(f"数据保留策略有 {len(retention_result['errors'])} 项未能处理，请检查日志。")
 
     overview_metrics()
-    tab_jobs, tab_ingest, tab_library, tab_match, tab_exports = st.tabs(
-        ["岗位库", "简历入库", "简历库", "批量筛查", "导出结果"]
+    tab_jobs, tab_ingest, tab_library, tab_match, tab_exports, tab_bad_cases = st.tabs(
+        ["岗位库", "简历入库", "简历库", "批量筛查", "导出结果", "异常案例"]
     )
 
     with tab_jobs:
@@ -78,6 +123,8 @@ def main() -> None:
         render_match_tab()
     with tab_exports:
         render_exports_tab()
+    with tab_bad_cases:
+        render_bad_cases_tab()
 
 
 def configure_model_access() -> None:
@@ -94,6 +141,26 @@ def configure_model_access() -> None:
         st.sidebar.success("分析智能体已就绪")
     else:
         st.sidebar.info("输入 API Key 后可使用简历分析智能体")
+    st.sidebar.caption(f"简历自动保留期限：{resume_retention_days()} 天")
+
+
+def resume_retention_days() -> int:
+    value = os.getenv("RESUME_RETENTION_DAYS", "10")
+    try:
+        days = int(value)
+    except ValueError as exc:
+        raise ValueError("RESUME_RETENTION_DAYS 必须是整数。") from exc
+    if days < 1:
+        raise ValueError("RESUME_RETENTION_DAYS 必须大于 0。")
+    return days
+
+
+def apply_resume_retention_policy() -> dict:
+    """Apply the configured retention period once per Streamlit session."""
+    state_key = "resume_retention_result"
+    if state_key not in st.session_state:
+        st.session_state[state_key] = purge_expired_resumes(resume_retention_days())
+    return st.session_state[state_key]
 
 
 def overview_metrics() -> None:
@@ -249,22 +316,65 @@ def render_ingest_tab() -> None:
     if st.button("解析并入库", type="primary", disabled=not files):
         rows = []
         for uploaded_file in files or []:
+            date_upload_dir = UPLOAD_DIR / str(received_date)
+            date_upload_dir.mkdir(parents=True, exist_ok=True)
+            upload_path = safe_upload_path(date_upload_dir, uploaded_file.name)
             try:
-                date_upload_dir = UPLOAD_DIR / str(received_date)
-                date_upload_dir.mkdir(parents=True, exist_ok=True)
-                upload_path = date_upload_dir / uploaded_file.name
                 upload_path.write_bytes(uploaded_file.getbuffer())
                 document = extract_document(upload_path, vision_mode=ocr_mode)
+            except Exception as exc:
+                case_id = save_bad_case(
+                    category="extraction_failure",
+                    stage="document_extraction",
+                    error=exc,
+                    source_file=upload_path,
+                    context={"ocr_mode": ocr_mode, "received_date": str(received_date)},
+                )
+                rows.append(
+                    {"状态": "失败", "文件": uploaded_file.name, "提取方式": "-", "警告": str(exc), "案例ID": case_id}
+                )
+                continue
+            try:
                 profile = parse_resume_document(document, upload_path, str(received_date))
+            except Exception as exc:
+                case_id = save_bad_case(
+                    category="parsing_failure",
+                    stage="resume_field_parsing",
+                    error=exc,
+                    source_file=upload_path,
+                    context={
+                        "extraction_method": document.extraction_method,
+                        "document_warnings": document.warnings,
+                        "received_date": str(received_date),
+                    },
+                )
+                rows.append(
+                    {"状态": "失败", "文件": uploaded_file.name, "提取方式": document.extraction_method, "警告": str(exc), "案例ID": case_id}
+                )
+                continue
+            try:
                 review_status = "未启用"
                 if llm_review_enabled:
+                    review_prompt = None
                     try:
+                        from src.resume_agent.llm_resume_workflow import SYSTEM_PROMPT as review_prompt
                         from src.resume_agent.llm_resume_workflow import review_resume_with_llm
 
                         profile = review_resume_with_llm(document, profile)
                         review_status = "已核验"
                     except Exception as review_exc:
-                        review_status = f"已降级: {review_exc}"
+                        case_id = save_bad_case(
+                            category="llm_review_failure",
+                            stage="llm_schema_review",
+                            error=review_exc,
+                            source_file=upload_path,
+                            resume_id=profile.metadata.resume_id,
+                            prompt_name="resume_review_system_prompt",
+                            prompt_snapshot=review_prompt,
+                            model=os.getenv("RESUME_REVIEW_MODEL", "gpt-5.4-mini"),
+                            context={"extraction_method": document.extraction_method},
+                        )
+                        review_status = f"已降级（案例 {case_id[:8]}）: {review_exc}"
                 raw_path = archive_raw_resume(upload_path, profile.metadata.resume_id, str(received_date))
                 attach_source_provenance(profile, upload_path, raw_path, document.extraction_method)
                 parsed_path = save_resume(profile)
@@ -284,7 +394,15 @@ def render_ingest_tab() -> None:
                     }
                 )
             except Exception as exc:
-                rows.append({"状态": "失败", "文件": uploaded_file.name, "提取方式": "-", "警告": str(exc)})
+                case_id = save_bad_case(
+                    category="parsing_failure",
+                    stage="resume_persistence",
+                    error=exc,
+                    source_file=upload_path,
+                    resume_id=getattr(getattr(profile, "metadata", None), "resume_id", None),
+                    context={"received_date": str(received_date)},
+                )
+                rows.append({"状态": "失败", "文件": uploaded_file.name, "提取方式": document.extraction_method, "警告": str(exc), "案例ID": case_id})
 
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
@@ -389,11 +507,36 @@ def render_match_tab() -> None:
             from src.resume_agent.semantic_scorer import apply_semantic_bonus
 
             eligible = [result for result in results if result.hard_constraints_passed]
+            semantic_failures = 0
             progress = st.progress(0, text="正在进行项目/经历语义加分……")
             for index, result in enumerate(eligible, start=1):
-                apply_semantic_bonus(result, job)
+                try:
+                    apply_semantic_bonus(result, job)
+                except Exception as exc:
+                    from src.resume_agent.semantic_scorer import RUBRIC
+
+                    save_bad_case(
+                        category="semantic_scoring_failure",
+                        stage="semantic_bonus_scoring",
+                        error=exc,
+                        source_file=get_match_field(result, "resume_json_path", ""),
+                        resume_id=get_match_field(result, "resume_id", ""),
+                        job_id=job.job_id,
+                        prompt_name="semantic_bonus_rubric",
+                        prompt_snapshot=RUBRIC,
+                        model=os.getenv("SCORING_MODEL", os.getenv("ANALYSIS_MODEL", "gpt-5.4-mini")),
+                        context={"preferred_skills": job.preferred_skills},
+                    )
+                    semantic_failures += 1
+                    setattr(result, "semantic_scoring_failed", True)
+                    result.reasons.append("语义加分失败：该候选人未进入本批次排名，请在异常案例中处理后重试。")
                 progress.progress(index / max(1, len(eligible)), text=f"语义加分 {index}/{len(eligible)}")
             progress.empty()
+            if semantic_failures:
+                st.warning(
+                    f"本批次有 {semantic_failures} 位候选人的语义评分失败，已从排名和导出中排除；"
+                    "详细错误已保存到异常案例库。"
+                )
         primary, reserve = split_primary_and_reserve_candidates(results, top_k, reserve_percent)
         json_path, csv_path = save_match_export(export_label, job_id, primary)
 
@@ -405,14 +548,12 @@ def render_match_tab() -> None:
 
     results = st.session_state.get(result_key, [])
     if results:
-        render_match_results(results)
         primary, reserve = split_primary_and_reserve_candidates(results, top_k, reserve_percent)
-        st.caption(
-            f"合格候选人按分数排序：预选 {len(primary)} 人；"
-            f"储备 {len(reserve)} 人（目标 {reserve_percent}%）。"
-        )
-        render_candidate_pool(primary, "预选名单")
-        render_candidate_pool(reserve, "储备名单")
+        render_result_summary(results, primary, reserve, top_k)
+        render_ranked_shortlist(primary, reserve)
+        render_candidate_comparison(primary + reserve, key_prefix="current_compare")
+        with st.expander("查看全部候选人筛查明细", expanded=False):
+            render_match_results(results)
         render_candidate_review(primary, key_prefix="current_primary", title="人工调取预选简历")
         render_candidate_review(reserve, key_prefix="current_reserve", title="人工调取储备简历")
 
@@ -433,6 +574,117 @@ def render_exports_tab() -> None:
         st.info("该批次没有通过初筛的候选人。")
     with st.expander("查看原始 JSON"):
         st.json(data, expanded=False)
+
+
+def render_bad_cases_tab() -> None:
+    st.subheader("异常案例库")
+    st.caption("自动收集提取、解析和 LLM 流程失败，供后续调试、提示词优化和回归测试使用。")
+    with st.expander("手动记录异常案例", expanded=False):
+        with st.form("manual_bad_case_form"):
+            manual_category = st.selectbox(
+                "案例类别",
+                list(CATEGORY_LABELS),
+                format_func=lambda value: CATEGORY_LABELS[value],
+            )
+            manual_col1, manual_col2 = st.columns(2)
+            manual_resume_id = manual_col1.text_input("简历 ID（可选）")
+            manual_job_id = manual_col2.text_input("岗位 ID（可选）")
+            manual_description = st.text_area("问题描述", help="说明实际结果、期望结果或失败现象。")
+            manual_prompt = st.text_area("相关 Prompt（可选）")
+            manual_submit = st.form_submit_button("保存异常案例", type="primary")
+        if manual_submit:
+            if not manual_description.strip():
+                st.error("请填写问题描述。")
+            else:
+                case_id = save_bad_case(
+                    category=manual_category,
+                    stage="manual_review",
+                    error=RuntimeError(manual_description.strip()),
+                    resume_id=manual_resume_id.strip() or None,
+                    job_id=manual_job_id.strip() or None,
+                    prompt_name="manual_prompt" if manual_prompt.strip() else None,
+                    prompt_snapshot=manual_prompt.strip() or None,
+                    context={"capture_method": "manual"},
+                )
+                st.success(f"异常案例已保存：{case_id}")
+
+    category_options = {"全部": None} | {label: key for key, label in CATEGORY_LABELS.items()}
+    status_options = {"全部": None, "待处理": "open", "已解决": "resolved", "已忽略": "ignored"}
+    col1, col2 = st.columns(2)
+    category_label = col1.selectbox("失败类别", list(category_options))
+    status_label = col2.selectbox("处理状态", list(status_options))
+    cases = list_bad_cases(category_options[category_label], status_options[status_label])
+
+    if not cases:
+        st.info("当前筛选条件下没有异常案例。")
+        return
+
+    counts = {key: 0 for key in CATEGORY_LABELS}
+    for item in list_bad_cases():
+        counts[item["category"]] = counts.get(item["category"], 0) + 1
+    key_categories = list(CATEGORY_LABELS.items())[:5]
+    metrics = st.columns(len(key_categories))
+    for column, (key, label) in zip(metrics, key_categories):
+        column.metric(label, counts.get(key, 0))
+
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "时间": item["created_at"],
+                    "类别": CATEGORY_LABELS.get(item["category"], item["category"]),
+                    "阶段": item["stage"],
+                    "文件": Path(item["source_file"]).name if item["source_file"] else "—",
+                    "简历ID": item["resume_id"] or "—",
+                    "岗位ID": item["job_id"] or "—",
+                    "错误": f"{item['error_type']}: {item['error_message']}",
+                    "状态": {"open": "待处理", "resolved": "已解决", "ignored": "已忽略"}.get(item["status"], item["status"]),
+                    "案例ID": item["case_id"],
+                }
+                for item in cases
+            ]
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+
+    selected = st.selectbox(
+        "查看案例详情",
+        cases,
+        format_func=lambda item: (
+            f"{CATEGORY_LABELS.get(item['category'], item['category'])} · "
+            f"{item['error_type']} · {item['case_id'][:8]}"
+        ),
+        key="bad_case_detail",
+    )
+    detail_left, detail_right = st.columns([1.2, 0.8])
+    with detail_left:
+        st.markdown("#### 错误信息")
+        st.code(selected["error_message"] or "—")
+        context = json.loads(selected["context_json"] or "{}")
+        if context:
+            st.markdown("#### 运行上下文")
+            st.json(context, expanded=True)
+        if selected["prompt_snapshot"]:
+            with st.expander(f"查看 Prompt：{selected['prompt_name'] or '未命名'}"):
+                st.code(selected["prompt_snapshot"])
+        with st.expander("查看 Traceback"):
+            st.code(selected["traceback_text"] or "—")
+    with detail_right:
+        st.markdown("#### 案例管理")
+        st.write("**案例 ID：**", selected["case_id"])
+        st.write("**模型：**", selected["model"] or "—")
+        new_status = st.selectbox(
+            "处理状态",
+            ["open", "resolved", "ignored"],
+            index=["open", "resolved", "ignored"].index(selected["status"]),
+            format_func=lambda value: {"open": "待处理", "resolved": "已解决", "ignored": "已忽略"}[value],
+            key=f"bad_case_status_{selected['case_id']}",
+        )
+        if st.button("保存状态", key=f"save_bad_case_{selected['case_id']}"):
+            update_bad_case_status(selected["case_id"], new_status)
+            st.success("案例状态已更新。")
+            st.rerun()
 
 
 def render_match_results(results) -> None:
@@ -463,6 +715,106 @@ def render_match_results(results) -> None:
         width="stretch",
         hide_index=True,
     )
+
+
+def render_result_summary(results, primary, reserve, top_k: int) -> None:
+    """Make the screening outcome immediately visible before any detail tables."""
+    total = len(results)
+    passed = sum(bool(get_match_field(item, "hard_constraints_passed", False)) for item in results)
+    pass_rate = (passed / total * 100) if total else 0
+    best_score = max((get_match_field(item, "score", 0) for item in primary), default=0)
+    st.markdown(
+        f"""
+        <div class="result-hero">
+          <h2>筛查结果已生成</h2>
+          <p>从 {total} 份简历中选出 {len(primary)} 位预选候选人，另有 {len(reserve)} 位进入储备名单。</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("参与筛查", f"{total} 人")
+    col2.metric("硬约束通过", f"{passed} 人", f"通过率 {pass_rate:.0f}%")
+    col3.metric("预选名额", f"{len(primary)} / {top_k}")
+    col4.metric("预选最高分", f"{best_score:g}")
+
+
+def render_ranked_shortlist(primary, reserve) -> None:
+    """Show the decision list as prominent, scan-friendly ranked cards."""
+    st.markdown("### 推荐名单")
+    if not primary:
+        st.warning("没有候选人同时满足岗位的全部硬约束。可在下方明细中查看淘汰原因。")
+    for index, item in enumerate(primary, start=1):
+        reasons = escape("；".join(get_match_field(item, "reasons", [])) or "暂无匹配说明")
+        candidate_name = escape(str(get_match_field(item, "candidate_name", "未知")))
+        resume_id = escape(str(get_match_field(item, "resume_id", "")))
+        st.markdown(
+            f"""
+            <div class="candidate-card">
+              <span class="score">{get_match_field(item, 'score', 0):g} 分</span>
+              <strong>#{index} · {candidate_name}</strong>
+              <div class="meta">预选 · 基础分 {get_match_field(item, 'base_score', get_match_field(item, 'score', 0)):g}
+              + 加分 {get_match_field(item, 'bonus_score', 0):g} · {resume_id}</div>
+              <div class="reason">{reasons}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    if reserve:
+        with st.expander(f"查看储备名单（{len(reserve)} 人）"):
+            render_candidate_pool(reserve, "储备候选人")
+
+
+def render_candidate_comparison(candidates, key_prefix: str) -> None:
+    """Let reviewers compare the strongest candidates on one compact matrix."""
+    if len(candidates) < 2:
+        return
+    st.markdown("### 候选人对比")
+    st.caption("选择 2–4 人，横向比较分数、技能和入选依据。")
+    default = candidates[: min(3, len(candidates))]
+    selected = st.multiselect(
+        "选择要对比的候选人",
+        candidates,
+        default=default,
+        max_selections=4,
+        format_func=lambda item: (
+            f"{get_match_field(item, 'candidate_name', '未知')} · "
+            f"{get_match_field(item, 'score', 0):g} 分"
+        ),
+        key=f"{key_prefix}_{REVIEW_STATE_VERSION}",
+    )
+    if len(selected) < 2:
+        st.info("请至少选择 2 位候选人进行对比。")
+        return
+
+    columns = {}
+    for item in selected:
+        name = get_match_field(item, "candidate_name", "未知")
+        resume_id = get_match_field(item, "resume_id", "")
+        column_name = f"{name} · {resume_id[-6:]}" if resume_id else name
+        profile = load_candidate_comparison_profile(get_match_field(item, "resume_json_path", ""))
+        columns[column_name] = {
+            "总分": get_match_field(item, "score", 0),
+            "基础分": get_match_field(item, "base_score", get_match_field(item, "score", 0)),
+            "语义加分": get_match_field(item, "bonus_score", 0),
+            "硬约束": "✅ 通过" if get_match_field(item, "hard_constraints_passed", False) else "❌ 未通过",
+            "学历": profile.get("education_level", "未知"),
+            "工作年限": f"{profile.get('work_years', 0):g} 年",
+            "核心技能": "、".join(profile.get("skills", [])[:8]) or "—",
+            "匹配依据": "；".join(get_match_field(item, "reasons", [])) or "—",
+        }
+    st.dataframe(pd.DataFrame(columns), width="stretch")
+
+
+def load_candidate_comparison_profile(path_value: str) -> dict:
+    """Read only the safe, local profile fields used by the comparison matrix."""
+    path = _safe_project_file(path_value, {".json"})
+    if path is None:
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def build_resume_library_row(data: dict, path: Path) -> dict:
@@ -497,7 +849,12 @@ def format_resume_library_label(records: list[tuple[dict, Path]], resume_id: str
 def split_primary_and_reserve_candidates(results, top_k: int, reserve_percent: int):
     """按总分切分预选名单和储备名单。"""
     eligible = sorted(
-        (result for result in results if get_match_field(result, "hard_constraints_passed", False)),
+        (
+            result
+            for result in results
+            if get_match_field(result, "hard_constraints_passed", False)
+            and not get_match_field(result, "semantic_scoring_failed", False)
+        ),
         key=lambda result: (
             -get_match_field(result, "score", 0),
             get_match_field(result, "resume_id", ""),
@@ -633,6 +990,18 @@ def _safe_project_file(path_value: str, suffixes: set[str]) -> Path | None:
     if root not in path.parents or path.suffix.lower() not in suffixes or not path.is_file():
         return None
     return path
+
+
+def safe_upload_path(directory: Path, filename: str) -> Path:
+    """Return a path constrained to the intended upload directory."""
+    safe_name = Path(filename.replace("\\", "/")).name
+    if not safe_name or safe_name in {".", ".."}:
+        raise ValueError("上传文件名无效。")
+    root = directory.resolve()
+    candidate = (root / safe_name).resolve()
+    if root not in candidate.parents:
+        raise ValueError("上传文件路径超出允许目录。")
+    return candidate
 
 
 def get_match_field(item, name: str, default=None):
