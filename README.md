@@ -15,6 +15,8 @@
 7. 导出结果：通过候选人可导出 JSON 和 CSV。
 8. Demo 前端：提供 Streamlit 页面用于岗位维护、简历入库、批量筛查和结果查看。
 9. Agent 编排：提供 MCP server 和 LangChain 结构，方便后续接入智能体平台。
+10. 异常案例库：按提取、解析、LLM、Prompt 和匹配问题分类保存 bad case。
+11. 数据遗忘：默认自动删除收到日期超过 10 天的解析记录、原始归档和上传副本。
 
 ## 技术选型
 
@@ -193,6 +195,30 @@ streamlit run app.py
 - 简历入库：上传 TXT、MD、PDF、DOCX 简历并解析归档。
 - 批量筛查：选择收到日期和岗位，执行“硬约束 + 软评分”的两步筛查。
 - 导出结果：查看通过初筛的 JSON/CSV 批次。
+- 异常案例：筛选和处理自动或手动记录的失败案例。
+
+## 数据保留与自动遗忘
+
+应用每个会话首次启动时执行一次保留策略。默认删除收到日期超过 10 天的简历，包括解析 JSON、原始归档和对应上传副本。可通过环境变量调整期限：
+
+```bash
+RESUME_RETENTION_DAYS=10
+```
+
+期限必须是大于 0 的整数。岗位配置、异常案例和导出结果不受该策略影响。
+
+## 测试与 CI
+
+安装开发依赖并运行与 GitHub Actions 相同的离线检查：
+
+```bash
+pip install -r requirements-dev.txt
+ruff check app.py src tests evals
+pytest --cov --cov-report=term-missing --cov-report=xml
+python evals/run_harness.py --mode off --max-actual-tokens 0
+```
+
+CI 覆盖 Python 3.11 和 3.12，运行静态检查、核心单元/集成测试、Mock LLM 测试、Streamlit smoke test 和确定性解析评估。测试环境不设置 API Key，所有 LLM 响应均为本地 Mock，实际模型 token 预算固定为 0。
 
 ## 示例解析结果
 
