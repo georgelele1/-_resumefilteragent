@@ -1,8 +1,11 @@
 .venv/
 venv/
+.DS_Store
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
+coverage.xml
 .mypy_cache/
 .ruff_cache/
 .streamlit/secrets.toml
@@ -11,6 +14,7 @@ __pycache__/
 !.env.example
 data/uploads/
 data/resumes/
+data/bad_cases.db
 exports/
 tmp/
 *.log
