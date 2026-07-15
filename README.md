@@ -179,6 +179,9 @@ python -m src.resume_agent.cli ingest samples\resume_zhang_san.txt --received-da
 
 ```powershell
 python -m src.resume_agent.cli match --date 2026-07-11 --job-id fintech_backend_engineer
+
+# 可选：本地硬约束通过后，使用 LLM 查验软约束
+python -m src.resume_agent.cli match --date 2026-07-11 --job-id fintech_backend_engineer --scoring-mode llm
 ```
 
 导出结果会生成在 `exports/` 目录。
@@ -235,6 +238,8 @@ CI 覆盖 Python 3.11 和 3.12，运行静态检查、核心单元/集成测试�
   "metadata": {
     "resume_id": "RES-20260711-dd527fee66",
     "candidate_name": "张三",
+    "phone": "13800001234",
+    "email": "candidate@example.com",
     "birth_date": "1996-03-12",
     "received_date": "2026-07-11",
     "domain": "金融开发"
