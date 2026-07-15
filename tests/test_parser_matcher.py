@@ -6,13 +6,20 @@ import pytest
 
 from src.resume_agent.extractor import ExtractedDocument, _heading_level, _needs_vision, _pandoc_blocks, extract_document
 from src.resume_agent.matcher import evaluate_hard_constraints, match_resume
-from src.resume_agent.parser import classify_domain, extract_age, extract_name, parse_resume_document
+from src.resume_agent.parser import (
+    classify_domain,
+    extract_age,
+    extract_email,
+    extract_name,
+    extract_phone,
+    parse_resume_document,
+)
 
 
 def test_text_extraction_and_parsing(tmp_path: Path) -> None:
     source = tmp_path / "resume.txt"
     source.write_text(
-        "姓名: 李雷\n年龄: 29岁\n学历: 硕士\n毕业: 2020\n4年后端开发经验\n技能 Python SQL Redis",
+        "姓名: 李雷\n手机: +86 138-0000-1234\n邮箱: Li.Lei@example.com\n年龄: 29岁\n学历: 硕士\n毕业: 2020\n4年后端开发经验\n技能 Python SQL Redis",
         encoding="utf-8",
     )
     document = extract_document(source, vision_mode="off")
@@ -20,6 +27,8 @@ def test_text_extraction_and_parsing(tmp_path: Path) -> None:
 
     assert document.extraction_method == "plain_text"
     assert profile.metadata.candidate_name == "李雷"
+    assert profile.metadata.phone == "13800001234"
+    assert profile.metadata.email == "li.lei@example.com"
     assert profile.education_level == "硕士"
     assert profile.age == 29
     assert profile.work_years == 4
@@ -32,6 +41,8 @@ def test_parser_helpers_cover_unknown_and_contact_name() -> None:
     assert classify_domain("机器学习 NLP 推荐算法") == "算法工程"
     assert extract_age("年龄: 32岁") == 32
     assert extract_name("姓名: 王五\n电话: 13800000000") == "王五"
+    assert extract_phone("联系电话：(021) 6123-4567") == "02161234567"
+    assert extract_email("Email: USER+CV@Example.COM") == "user+cv@example.com"
 
 
 def test_extractor_validation_and_structural_helpers(tmp_path: Path) -> None:
