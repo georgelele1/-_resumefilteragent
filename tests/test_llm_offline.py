@@ -15,7 +15,13 @@ from src.resume_agent.llm_resume_workflow import (
     review_resume_with_llm,
 )
 from src.resume_agent.matcher import match_resume
-from src.resume_agent.semantic_scorer import CriterionAssessment, SemanticBonusAssessment, apply_semantic_bonus
+from src.resume_agent.semantic_scorer import (
+    CriterionAssessment,
+    SemanticBonusAssessment,
+    SemanticSoftAssessment,
+    apply_llm_soft_score,
+    apply_semantic_bonus,
+)
 
 
 class FakeResponses:
@@ -74,6 +80,44 @@ def test_semantic_bonus_uses_mock_without_network(monkeypatch, profile, job) -> 
     assert result.bonus_score == 15
     assert result.score == 115
     assert len(responses.calls) == 1
+
+
+@pytest.mark.llm
+def test_llm_soft_score_uses_verified_evidence_and_local_arithmetic(monkeypatch, profile, job) -> None:
+    assessment = SemanticSoftAssessment(
+        assessments=[
+            CriterionAssessment(criterion="required_skills", match_degree=0.75, evidence=["Python SQL Redis"], rationale="实际使用"),
+            CriterionAssessment(criterion="keywords", match_degree=0.5, evidence=["金融支付风控"], rationale="相关场景"),
+            CriterionAssessment(criterion="domain", match_degree=1, evidence=["金融支付"], rationale="领域一致"),
+            CriterionAssessment(criterion="preferred_skills", match_degree=1, evidence=["不存在的证据"], rationale="无效引用"),
+        ]
+    )
+    responses = install_fake_openai(monkeypatch, assessment)
+    monkeypatch.setattr(
+        "src.resume_agent.mcp_tools.get_resume_source_text",
+        lambda _resume_id: {"text": profile.raw_text},
+    )
+
+    result = apply_llm_soft_score(match_resume(profile, "resume.json", job), job)
+
+    assert result.hard_constraints_passed is True
+    assert result.base_score == 71.9
+    assert result.bonus_score == 0
+    assert result.score == 71.9
+    assert result.semantic_bonus_evaluated is True
+    assert "不存在的证据" not in " ".join(result.soft_score_reasons)
+    assert len(responses.calls) == 1
+
+
+@pytest.mark.llm
+def test_llm_soft_score_skips_hard_constraint_failure_without_api_key(profile, job) -> None:
+    profile.work_years = 0
+    result = match_resume(profile, "resume.json", job)
+
+    returned = apply_llm_soft_score(result, job)
+
+    assert returned.hard_constraints_passed is False
+    assert returned.semantic_bonus_evaluated is False
 
 
 @pytest.mark.llm
