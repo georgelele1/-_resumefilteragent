@@ -20,6 +20,8 @@ def match_resume(profile: ResumeProfile, resume_path: str, job: JobRequirement) 
         return MatchResult(
             resume_id=profile.metadata.resume_id,
             candidate_name=profile.metadata.candidate_name,
+            phone=profile.metadata.phone,
+            email=profile.metadata.email,
             job_id=job.job_id,
             job_title=job.title,
             score=0.0,
@@ -39,6 +41,8 @@ def match_resume(profile: ResumeProfile, resume_path: str, job: JobRequirement) 
     return MatchResult(
         resume_id=profile.metadata.resume_id,
         candidate_name=profile.metadata.candidate_name,
+        phone=profile.metadata.phone,
+        email=profile.metadata.email,
         job_id=job.job_id,
         job_title=job.title,
         score=score,
