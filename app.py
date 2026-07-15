@@ -387,6 +387,8 @@ def render_ingest_tab() -> None:
                         "警告": "；".join(document.warnings),
                         "简历ID": profile.metadata.resume_id,
                         "姓名": profile.metadata.candidate_name,
+                        "手机号": profile.metadata.phone or "未识别",
+                        "邮箱": profile.metadata.email or "未识别",
                         "领域": profile.metadata.domain,
                         "学历": profile.education_level,
                         "年限": profile.work_years,
@@ -485,12 +487,14 @@ def render_match_tab() -> None:
     reserve_percent = int(
         pool_col2.slider("储备名单比例（占 Top K）", min_value=0, max_value=50, value=10, step=1)
     )
-    semantic_bonus = st.checkbox(
-        "启用语义智能体加分",
-        value=False,
-        help="逐份读取项目和工作经历，按具体证据评估加分能力；会产生模型调用费用。",
+    scoring_label = st.radio(
+        "软约束评分路径",
+        ["本地规则评分", "LLM 语义查验"],
+        horizontal=True,
+        help="两条路径都会先执行本地硬约束；LLM 只评估硬约束通过者，会产生模型调用费用。",
     )
-    result_key = f"batch_match:v5:{scope}:{selected_scope_value}:{job_id}"
+    scoring_mode = "llm" if scoring_label == "LLM 语义查验" else "rules"
+    result_key = f"batch_match:v6:{scope}:{selected_scope_value}:{job_id}:{scoring_mode}"
 
     if st.button("开始筛查", type="primary"):
         job = load_job(job_id)
@@ -503,34 +507,34 @@ def render_match_tab() -> None:
             resumes = load_resumes_by_date(selected_scope_value)
             export_label = selected_scope_value
         results = [match_resume(profile, str(path), job) for profile, path in resumes]
-        if semantic_bonus:
-            from src.resume_agent.semantic_scorer import apply_semantic_bonus
+        if scoring_mode == "llm":
+            from src.resume_agent.semantic_scorer import apply_llm_soft_score
 
             eligible = [result for result in results if result.hard_constraints_passed]
             semantic_failures = 0
-            progress = st.progress(0, text="正在进行项目/经历语义加分……")
+            progress = st.progress(0, text="正在进行 LLM 软约束语义查验……")
             for index, result in enumerate(eligible, start=1):
                 try:
-                    apply_semantic_bonus(result, job)
+                    apply_llm_soft_score(result, job)
                 except Exception as exc:
-                    from src.resume_agent.semantic_scorer import RUBRIC
+                    from src.resume_agent.semantic_scorer import SOFT_SCORING_RUBRIC
 
                     save_bad_case(
                         category="semantic_scoring_failure",
-                        stage="semantic_bonus_scoring",
+                        stage="llm_soft_scoring",
                         error=exc,
                         source_file=get_match_field(result, "resume_json_path", ""),
                         resume_id=get_match_field(result, "resume_id", ""),
                         job_id=job.job_id,
-                        prompt_name="semantic_bonus_rubric",
-                        prompt_snapshot=RUBRIC,
+                        prompt_name="llm_soft_scoring_rubric",
+                        prompt_snapshot=SOFT_SCORING_RUBRIC,
                         model=os.getenv("SCORING_MODEL", os.getenv("ANALYSIS_MODEL", "gpt-5.4-mini")),
-                        context={"preferred_skills": job.preferred_skills},
+                        context={"job_id": job.job_id, "scoring_mode": scoring_mode},
                     )
                     semantic_failures += 1
                     setattr(result, "semantic_scoring_failed", True)
-                    result.reasons.append("语义加分失败：该候选人未进入本批次排名，请在异常案例中处理后重试。")
-                progress.progress(index / max(1, len(eligible)), text=f"语义加分 {index}/{len(eligible)}")
+                    result.reasons.append("LLM 软评分失败：该候选人未进入本批次排名，请在异常案例中处理后重试。")
+                progress.progress(index / max(1, len(eligible)), text=f"LLM 软评分 {index}/{len(eligible)}")
             progress.empty()
             if semantic_failures:
                 st.warning(
@@ -697,6 +701,8 @@ def render_match_results(results) -> None:
             [
                 {
                     "姓名": get_match_field(result, "candidate_name", "未知"),
+                    "手机号": get_match_field(result, "phone", "") or "未识别",
+                    "邮箱": get_match_field(result, "email", "") or "未识别",
                     "简历ID": get_match_field(result, "resume_id", ""),
                     "基础分（100分制）": get_match_field(
                         result, "base_score", get_match_field(result, "score", 0)
@@ -822,6 +828,8 @@ def build_resume_library_row(data: dict, path: Path) -> dict:
     metadata = data.get("metadata", {})
     return {
         "姓名": metadata.get("candidate_name", "未知"),
+        "手机号": metadata.get("phone") or "未识别",
+        "邮箱": metadata.get("email") or "未识别",
         "简历ID": metadata.get("resume_id", ""),
         "类别": metadata.get("domain", ""),
         "收到日期": metadata.get("received_date", ""),
@@ -937,6 +945,7 @@ def render_candidate_review(candidates, key_prefix: str, title: str) -> None:
         age = extract_age(data.get("raw_text", ""))
     col4.metric("年龄/年限", f"{age if age is not None else '未知'} 岁 / {data.get('work_years', 0):g} 年")
 
+    st.write("**联系方式：**", metadata.get("phone") or "未识别", " · ", metadata.get("email") or "未识别")
     st.write("**技能：**", "、".join(data.get("skills", [])) or "未识别")
     st.write("**匹配理由：**", "；".join(value(selected, "reasons", [])) or "无")
     analysis_key = (
@@ -1072,6 +1081,8 @@ def build_export_table_rows(data: list[dict]) -> pd.DataFrame:
         [
             {
                 "姓名": item["candidate_name"],
+                "手机号": item.get("phone") or "未识别",
+                "邮箱": item.get("email") or "未识别",
                 "简历ID": item["resume_id"],
                 "岗位": item["job_title"],
                 "分数": item["score"],
