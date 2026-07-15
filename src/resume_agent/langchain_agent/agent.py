@@ -21,6 +21,7 @@ SYSTEM_PROMPT = """你是一个 HR 简历初筛智能体。
 3. 单份复核时先查 metadata，再调用 evaluate_resume_constraints 或 match_resume_to_job。
 4. 解释结果时必须区分硬约束和软评分。
 5. 硬约束通过者进入候选池，再按总分从高到低排序并按招聘人数返回 Top N，不设置固定分数线。
+6. 用户选择 llm 评分时，本地硬约束仍先执行；只有通过者才交给模型进行软约束语义查验。
 """
 
 

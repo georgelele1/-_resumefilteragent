@@ -98,13 +98,13 @@ def build_resume_tools() -> list[StructuredTool]:
         ),
         StructuredTool.from_function(
             name="match_resume_to_job",
-            description="对单份简历和岗位执行完整两步匹配，返回是否通过、分数和原因。",
+            description="对单份简历和岗位执行匹配；可选择 rules 或 llm 软评分，硬约束始终在本地先执行。",
             func=_match_resume_to_job,
             args_schema=ResumeJobMatchInput,
         ),
         StructuredTool.from_function(
             name="match_date_to_job",
-            description="按收到日期批量匹配某个岗位，可导出通过初筛的 JSON/CSV。",
+            description="按日期批量匹配岗位；可选择 rules 或 llm 软评分，LLM 只处理本地硬约束通过者。",
             func=_match_date_to_job,
             args_schema=DateJobMatchInput,
         ),
@@ -156,12 +156,18 @@ def _evaluate_resume_constraints(resume_id: str, job_id: str) -> str:
     return _json(mcp_tools.evaluate_resume_constraints(resume_id, job_id))
 
 
-def _match_resume_to_job(resume_id: str, job_id: str) -> str:
-    return _json(mcp_tools.match_resume_to_job(resume_id, job_id))
+def _match_resume_to_job(resume_id: str, job_id: str, scoring_mode: str = "rules") -> str:
+    return _json(mcp_tools.match_resume_to_job(resume_id, job_id, scoring_mode=scoring_mode))
 
 
-def _match_date_to_job(received_date: str, job_id: str, export_passed: bool = True) -> str:
-    return _json(mcp_tools.match_date_to_job(received_date, job_id, export_passed=export_passed))
+def _match_date_to_job(
+    received_date: str, job_id: str, export_passed: bool = True, scoring_mode: str = "rules"
+) -> str:
+    return _json(
+        mcp_tools.match_date_to_job(
+            received_date, job_id, export_passed=export_passed, scoring_mode=scoring_mode
+        )
+    )
 
 
 def _list_exports() -> str:

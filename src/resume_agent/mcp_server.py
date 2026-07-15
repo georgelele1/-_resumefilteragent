@@ -143,12 +143,13 @@ TOOLS: dict[str, dict[str, Any]] = {
         "handler": mcp_tools.evaluate_resume_constraints,
     },
     "match_resume_to_job": {
-        "description": "对单份简历 JSON 和岗位 JSON 执行完整两步匹配。",
+        "description": "先执行本地硬约束，再按 rules 或 llm 模式执行软评分。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "resume_id": {"type": "string"},
                 "job_id": {"type": "string"},
+                "scoring_mode": {"type": "string", "enum": ["rules", "llm"], "default": "rules"},
             },
             "required": ["resume_id", "job_id"],
             "additionalProperties": False,
@@ -156,13 +157,14 @@ TOOLS: dict[str, dict[str, Any]] = {
         "handler": mcp_tools.match_resume_to_job,
     },
     "match_date_to_job": {
-        "description": "按收到日期批量匹配岗位，可导出通过初筛的 JSON/CSV。",
+        "description": "按日期先执行本地硬约束，再按 rules 或 llm 模式软评分并导出。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "received_date": {"type": "string"},
                 "job_id": {"type": "string"},
                 "export_passed": {"type": "boolean", "default": True},
+                "scoring_mode": {"type": "string", "enum": ["rules", "llm"], "default": "rules"},
             },
             "required": ["received_date", "job_id"],
             "additionalProperties": False,

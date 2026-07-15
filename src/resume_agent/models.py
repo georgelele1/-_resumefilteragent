@@ -12,6 +12,8 @@ class ResumeMetadata:
     received_date: str
     domain: str
     source_file: str
+    phone: str | None = None
+    email: str | None = None
     original_filename: str | None = None
     source_sha256: str | None = None
     source_size_bytes: int | None = None
@@ -67,6 +69,8 @@ class JobRequirement:
 class MatchResult:
     resume_id: str
     candidate_name: str
+    phone: str | None
+    email: str | None
     job_id: str
     job_title: str
     score: float

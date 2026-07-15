@@ -53,6 +53,8 @@ SKILL_WORDS = [
 def parse_resume_text(text: str, source_file: Path, received_date: str) -> ResumeProfile:
     normalized = _normalize(text)
     candidate_name = _extract_name(normalized)
+    phone = extract_phone(normalized)
+    email = extract_email(normalized)
     birth_date = _extract_birth_date(normalized)
     age = extract_age(normalized)
     education_level = _extract_education(normalized)
@@ -69,6 +71,8 @@ def parse_resume_text(text: str, source_file: Path, received_date: str) -> Resum
         received_date=received_date,
         domain=domain,
         source_file=str(source_file),
+        phone=phone,
+        email=email,
     )
     return ResumeProfile(
         metadata=metadata,
@@ -171,6 +175,30 @@ def extract_age(text: str) -> int | None:
         return None
     age = int(match.group(1))
     return age if 16 <= age <= 80 else None
+
+
+def extract_phone(text: str) -> str | None:
+    """Extract and normalize a mainland mobile or explicitly labelled phone number."""
+    mobile = re.search(r"(?<!\d)(?:\+?86[\s-]?)?(1[3-9]\d(?:[\s-]?\d){8})(?!\d)", text)
+    if mobile:
+        return re.sub(r"\D", "", mobile.group(1))
+
+    labelled = re.search(
+        r"(?:联系电话|联系方式|电话|手机|Phone|Mobile|Tel)\s*[:：]?\s*([+\d(][\d\s()\-]{6,20}\d)",
+        text,
+        re.I,
+    )
+    if not labelled:
+        return None
+    digits = re.sub(r"\D", "", labelled.group(1))
+    if digits.startswith("86") and len(digits) == 13:
+        digits = digits[2:]
+    return digits if 7 <= len(digits) <= 12 else None
+
+
+def extract_email(text: str) -> str | None:
+    match = re.search(r"(?<![\w.+-])([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})(?![\w.-])", text, re.I)
+    return match.group(1).lower() if match else None
 
 
 def _extract_education(text: str) -> str | None:

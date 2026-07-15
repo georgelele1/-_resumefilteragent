@@ -23,9 +23,11 @@ class JobUpdateInput(BaseModel):
 class ResumeJobMatchInput(BaseModel):
     resume_id: str = Field(description="简历唯一 ID")
     job_id: str = Field(description="岗位唯一 ID")
+    scoring_mode: str = Field(default="rules", description="软评分模式：rules（本地规则）或 llm（大模型）")
 
 
 class DateJobMatchInput(BaseModel):
     received_date: str = Field(description="简历收到日期，格式 YYYY-MM-DD")
     job_id: str = Field(description="岗位唯一 ID")
     export_passed: bool = Field(default=True, description="是否导出通过初筛的 JSON/CSV")
+    scoring_mode: str = Field(default="rules", description="软评分模式：rules（本地规则）或 llm（大模型）")

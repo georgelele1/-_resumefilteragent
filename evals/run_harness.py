@@ -58,14 +58,16 @@ def main() -> int:
     parser.add_argument("--mode", choices=["off", "auto", "always"], default="off")
     parser.add_argument("--max-total-tokens", type=int, default=3000)
     parser.add_argument("--max-case-tokens", type=int, default=1200)
+    parser.add_argument("--max-actual-tokens", type=int, default=0, help="允许的实际模型 token 总量；CI 使用 0。")
     parser.add_argument("--report", type=Path, default=ROOT / "evals" / "reports" / "latest.json")
     args = parser.parse_args()
-    if args.max_total_tokens < 1 or args.max_case_tokens < 1:
-        parser.error("token 限制必须是正整数")
+    if args.max_total_tokens < 1 or args.max_case_tokens < 1 or args.max_actual_tokens < 0:
+        parser.error("估算 token 限制必须为正整数，实际 token 限制不得小于 0")
 
     cases = json.loads(args.cases.read_text(encoding="utf-8"))
     results: list[dict[str, Any]] = []
     spent = 0
+    actual_spent = 0
     for case in cases:
         estimate = estimated_tokens(ROOT / case["source"])
         if estimate > args.max_case_tokens:
@@ -76,6 +78,7 @@ def main() -> int:
             break
         result = run_case(case, args.mode)
         charged = result["actual_tokens"] or result["estimated_tokens"]
+        actual_spent += result["actual_tokens"]
         spent += charged
         result["charged_tokens"] = charged
         if charged > args.max_case_tokens:
@@ -87,12 +90,17 @@ def main() -> int:
             result["budget_violation"] = "实际 token 消耗超过整批预算"
             break
 
+    actual_budget_passed = actual_spent <= args.max_actual_tokens
+
     report = {
         "mode": args.mode,
         "max_total_tokens": args.max_total_tokens,
         "max_case_tokens": args.max_case_tokens,
+        "max_actual_tokens": args.max_actual_tokens,
         "charged_tokens": spent,
-        "passed": bool(results) and all(item.get("passed") for item in results),
+        "actual_tokens_spent": actual_spent,
+        "actual_token_budget_passed": actual_budget_passed,
+        "passed": bool(results) and all(item.get("passed") for item in results) and actual_budget_passed,
         "results": results,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
