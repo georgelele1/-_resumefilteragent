@@ -4,16 +4,13 @@ import argparse
 from pathlib import Path
 
 from .extractor import extract_document
-from .matcher import match_resume
+from .mcp_tools import match_date_to_job
 from .models import JobRequirement
 from .parser import parse_resume_document
 from .storage import (
     archive_raw_resume,
     attach_source_provenance,
-    load_job,
-    load_resumes_by_date,
     save_job,
-    save_match_export,
     save_resume,
 )
 
@@ -29,6 +26,12 @@ def main() -> None:
     match_parser = subparsers.add_parser("match", help="按日期批量匹配岗位")
     match_parser.add_argument("--date", required=True, help="收到日期，格式 YYYY-MM-DD")
     match_parser.add_argument("--job-id", required=True)
+    match_parser.add_argument(
+        "--scoring-mode",
+        choices=["rules", "llm"],
+        default="rules",
+        help="软评分路径；两种模式都先执行本地硬约束",
+    )
 
     subparsers.add_parser("init-samples", help="生成示例岗位和示例简历")
 
@@ -36,7 +39,7 @@ def main() -> None:
     if args.command == "ingest":
         ingest(args.file, args.received_date)
     elif args.command == "match":
-        match(args.date, args.job_id)
+        match(args.date, args.job_id, args.scoring_mode)
     elif args.command == "init-samples":
         init_samples()
 
@@ -52,16 +55,13 @@ def ingest(file: Path, received_date: str) -> None:
     print(f"领域分类: {profile.metadata.domain}")
 
 
-def match(received_date: str, job_id: str) -> None:
-    job = load_job(job_id)
-    resumes = load_resumes_by_date(received_date)
-    results = [match_resume(profile, str(path), job) for profile, path in resumes]
-    passed = [result for result in results if result.hard_constraints_passed]
-    json_path, csv_path = save_match_export(received_date, job_id, passed)
-    print(f"匹配简历数: {len(results)}")
-    print(f"通过简历数: {len(passed)}")
-    print(f"JSON导出: {json_path}")
-    print(f"CSV导出: {csv_path}")
+def match(received_date: str, job_id: str, scoring_mode: str = "rules") -> None:
+    payload = match_date_to_job(received_date, job_id, export_passed=True, scoring_mode=scoring_mode)
+    print(f"匹配简历数: {payload['total']}")
+    print(f"通过简历数: {payload['passed_count']}")
+    print(f"软评分模式: {payload['scoring_mode']}")
+    print(f"JSON导出: {payload['export_json_path']}")
+    print(f"CSV导出: {payload['export_csv_path']}")
 
 
 def init_samples() -> None:
