@@ -318,6 +318,8 @@ def fetch_resume_metadata(
                 {
                     "resume_id": metadata["resume_id"],
                     "candidate_name": metadata["candidate_name"],
+                    "phone": metadata.get("phone"),
+                    "email": metadata.get("email"),
                     "birth_date": metadata.get("birth_date"),
                     "received_date": metadata["received_date"],
                     "domain": metadata["domain"],
@@ -338,8 +340,10 @@ def get_resume_json(resume_id: str) -> dict[str, Any]:
     if path is None:
         raise ValueError(f"未找到简历: {resume_id}")
 
+    resume = read_json(path)
+    backfill_derived_fields(resume)
     return {
-        "resume": read_json(path),
+        "resume": resume,
         "json_path": str(path),
     }
 
@@ -438,7 +442,10 @@ def get_job_analysis_template(job_id: str) -> dict[str, Any]:
 def match_resume_to_job(
     resume_id: str,
     job_id: str,
+    scoring_mode: str = "rules",
 ) -> dict[str, Any]:
+    if scoring_mode not in {"rules", "llm"}:
+        raise ValueError("scoring_mode 只支持 rules 或 llm。")
     path = _find_resume_path(resume_id)
 
     if path is None:
@@ -447,15 +454,12 @@ def match_resume_to_job(
     profile = _resume_profile_from_json(read_json(path))
     job = load_job(job_id)
 
-    return {
-        "match": asdict(
-            match_resume(
-                profile,
-                str(path),
-                job,
-            )
-        )
-    }
+    result = match_resume(profile, str(path), job)
+    if scoring_mode == "llm" and result.hard_constraints_passed:
+        from .semantic_scorer import apply_llm_soft_score
+
+        apply_llm_soft_score(result, job)
+    return {"scoring_mode": scoring_mode, "match": asdict(result)}
 
 
 def evaluate_resume_constraints(
@@ -505,7 +509,10 @@ def match_date_to_job(
     received_date: str,
     job_id: str,
     export_passed: bool = True,
+    scoring_mode: str = "rules",
 ) -> dict[str, Any]:
+    if scoring_mode not in {"rules", "llm"}:
+        raise ValueError("scoring_mode 只支持 rules 或 llm。")
     job = load_job(job_id)
     resumes = load_resumes_by_date(received_date)
 
@@ -517,6 +524,12 @@ def match_date_to_job(
         )
         for profile, path in resumes
     ]
+    if scoring_mode == "llm":
+        from .semantic_scorer import apply_llm_soft_score
+
+        for result in results:
+            if result.hard_constraints_passed:
+                apply_llm_soft_score(result, job)
 
     passed = [
         result
@@ -527,6 +540,7 @@ def match_date_to_job(
     payload: dict[str, Any] = {
         "received_date": received_date,
         "job_id": job_id,
+        "scoring_mode": scoring_mode,
         "total": len(results),
         "passed_count": len(passed),
         "results": [
