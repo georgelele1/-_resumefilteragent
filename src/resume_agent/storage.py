@@ -279,7 +279,7 @@ def save_match_export(received_date: str, job_id: str, results: list[MatchResult
     write_json(json_path, [asdict(result) for result in results])
 
     fieldnames = [
-        "resume_id", "candidate_name", "job_id", "job_title", "base_score", "bonus_score",
+        "resume_id", "candidate_name", "phone", "email", "job_id", "job_title", "base_score", "bonus_score",
         "score", "passed", "hard_constraints_passed", "resume_json_path",
     ]
     with csv_path.open("w", encoding="utf-8", newline="") as target:
@@ -290,6 +290,8 @@ def save_match_export(received_date: str, job_id: str, results: list[MatchResult
                 {
                     "resume_id": result.resume_id,
                     "candidate_name": result.candidate_name,
+                    "phone": result.phone or "",
+                    "email": result.email or "",
                     "job_id": result.job_id,
                     "job_title": result.job_title,
                     "base_score": f"{getattr(result, 'base_score', result.score):.1f}",
@@ -314,6 +316,13 @@ def _backfill_age(data: dict[str, Any]) -> None:
 def backfill_derived_fields(data: dict[str, Any]) -> None:
     _backfill_age(data)
     metadata = data.get("metadata", {})
+    from .parser import extract_email, extract_phone
+
+    raw_text = data.get("raw_text", "")
+    if not metadata.get("phone"):
+        metadata["phone"] = extract_phone(raw_text)
+    if not metadata.get("email"):
+        metadata["email"] = extract_email(raw_text)
     current_name = str(metadata.get("candidate_name") or "")
     if current_name and not _looks_like_title_name(current_name):
         return
